@@ -14,12 +14,13 @@ with zipfile.ZipFile(dist/"selfview-windows.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.write(ROOT/"collectors/windows.py","windows.py")
     z.write(ROOT/"collectors/windows_metrics.py","windows_metrics.py")
     z.write(ROOT/"tools/Install-Windows.ps1","Install-Windows.ps1")
-    z.writestr("使用说明.txt", """Self View Windows 客户端 0.4.0（需要服务端0.6.0）
+    z.writestr("使用说明.txt", """Self View Windows 客户端 0.4.1（支持独立空间，需要服务端0.6.0或更新版本）
 
 需要 Python 3.11 或更高版本。解压后，用 PowerShell 运行：
 powershell -ExecutionPolicy Bypass -File .\\Install-Windows.ps1
 
 打开 https://selfview.tiantaishiju.top ，登录后到“设备”生成一次性配对码。
+另一空间的设备须使用那个空间显示的完整服务器地址和配对码，地址可能包含 /s/partner；配对后不会随网页切换空间而改变归属。
 客户端约5秒检查前台和输入状态，30秒读取CPU/物理网卡计数；行为证据合并为1–5分钟窗口，约5分钟上传。
 采集进程名称、CPU占用、整机物理网卡收发字节和空闲／锁屏状态，不读取窗口标题、网络内容、IP、URL、截图或键盘内容。
 整机流量不能归属到前台应用；服务器需要先升级为0.6.0。旧服务器不支持时，新证据保留在本机，不会误当已上传。

@@ -13,6 +13,7 @@ from mcp.server.auth.provider import (AccessToken, AuthorizationCode, Authorizat
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 from . import db
+from .space import Space
 
 READ_SCOPE = "selfview.read"
 ACCESS_SECONDS = 3600
@@ -29,7 +30,8 @@ class StoredRefresh(RefreshToken):
 
 
 class OwnerOAuth:
-    def __init__(self, base):
+    def __init__(self, base, space=None):
+        self.space=space or Space.configured()
         self.base = base.rstrip("/")
         self.resource = self.base + "/mcp"
 
@@ -189,7 +191,7 @@ class OwnerOAuth:
 
     def consent_page(self, request, request_id, logged_in, error="", status=200):
         row = self.consent_row(request_id)
-        csrf = request.cookies.get("selfview_oauth_csrf", "")
+        csrf = request.cookies.get(self.space.csrf_cookie, "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf):
             csrf = secrets.token_urlsafe(32)
         with db.connect() as c:
@@ -200,12 +202,15 @@ class OwnerOAuth:
         page = f'''<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Self View · 只读授权</title><link rel="stylesheet" href="/assets/oauth.css"></head><body><main><a class="brand" href="/">Self View</a><h1>连接你的日常记录</h1><p>允许 <strong>{name}</strong> 在聊天中按日、按周读取你的记录。</p><p class="receiver">回调接收方：{receiver}</p><ul><li>手机应用时长、每小时统计和电脑独立时长</li><li>地点停留、地点顺序及定位不确定性说明</li><li>最近同步时间和设备记录状态</li></ul><p>接口不提供修改、删除、控制设备或读取原始坐标的工具。授权最长90天，可随时在网站“设备”页撤销。</p><p class="error" role="alert">{html.escape(error)}</p><form method="post" action="/oauth/consent"><input type="hidden" name="request" value="{request_id}"><input type="hidden" name="csrf" value="{csrf}">{password}<button name="decision" value="allow" type="submit">允许只读访问</button><button class="secondary" name="decision" value="deny" type="submit" formnovalidate>取消</button></form></main></body></html>'''
         # HTML form POSTs under no-referrer may send Origin: null. Send only the
         # origin (never the request query) so same-origin CSRF validation works.
-        response = HTMLResponse(page, status_code=status, headers={"Cache-Control":"no-store", "Referrer-Policy":"strict-origin"})
-        response.set_cookie("selfview_oauth_csrf", csrf, httponly=True, secure=self.base.startswith("https:"),
-                            samesite="lax", max_age=600, path="/oauth")
+        page=page.replace('连接你的日常记录','连接'+html.escape(self.space.name())+'的日常记录')
+        response = HTMLResponse(self.space.render(page,request), status_code=status, headers={"Cache-Control":"no-store", "Referrer-Policy":"strict-origin"})
+        response.set_cookie(self.space.csrf_cookie, csrf, httponly=True, secure=self.base.startswith("https:"),
+                            samesite="lax", max_age=600, path=self.space.path('/oauth'))
         return response
 
     def approve(self, request_id):
+        if self.space.must_change_password():
+            raise HTTPException(403,'请先在空间网页修改临时密码，再连接聊天服务')
         with db.connect() as c:
             c.execute("BEGIN IMMEDIATE")
             row = c.execute("SELECT * FROM mcp_requests WHERE id_hash=? AND expires>?",
@@ -220,7 +225,7 @@ class OwnerOAuth:
             model = StoredCode(code="", client_id=row["client_id"], grant_id=grant_id, scopes=[READ_SCOPE],
                                expires_at=now+120, code_challenge=params.code_challenge, redirect_uri=params.redirect_uri,
                                redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
-                               resource=self.resource, subject="owner")
+                               resource=self.resource, subject=self.space.id)
             c.execute("INSERT INTO mcp_codes VALUES(?,?,?,?,?)", (db.digest(code), row["client_id"], grant_id,
                                                                  model.model_dump_json(), now+120))
             c.execute("DELETE FROM mcp_requests WHERE id_hash=?", (row["id_hash"],))

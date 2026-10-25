@@ -204,6 +204,13 @@ def test_ai_files_regenerate_after_restoring_only_sqlite(client):
     assert path.is_file()
 
 
+def test_ai_cache_with_wrong_space_identity_is_rebuilt(client):
+    doc=behavior.document(DATE)
+    doc['space']['id']='partner'
+    with db.connect() as c:c.execute('UPDATE ai_documents SET payload=? WHERE date=?',(json.dumps(doc),DATE))
+    assert behavior.document(DATE)['space']['id']=='owner'
+
+
 def test_confirmed_passive_activity_counts_as_user_reported_weekly_pattern(client):
     d,h=device();login(client)
     post(client,h,sessions=[dict(id='read',start=START+3600,end=START+4200,app='chrome.exe')])

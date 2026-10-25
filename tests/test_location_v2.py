@@ -45,6 +45,21 @@ def test_all_inaccurate_points_remain_ambiguous_even_when_repeated():
     assert all(set(s['candidate_place_ids'])=={'dorm','food'} for s in stays)
 
 
+def test_nearest_building_jitter_does_not_split_one_ambiguous_dwell():
+    points=[point(t,(i%2),100) for i,t in enumerate(range(0,3601,60))]
+    _,stays=analytics.derive_track(points,PLACES)
+    assert len(stays)==1 and stays[0]['duration']==3600
+    assert stays[0]['place_id'] is None and stays[0]['confirmed_seconds']==0
+
+
+def test_bridged_uncertainty_does_not_hide_a_later_confirmed_departure():
+    points=[point(0,0,2),point(300,0,2),point(600,0,100),point(900,1,100),point(1200,1,2),point(1500,1,2)]
+    _,stays=analytics.derive_track(points,PLACES)
+    assert [s['place_id'] for s in stays]==['dorm','food']
+    assert stays[0]['end']<=START+1200 and stays[1]['start']>=START+1200
+    assert sum(s['confirmed_seconds'] for s in stays)==600
+
+
 def test_single_accurate_excursion_does_not_become_a_false_food_visit():
     points=[point(t,accuracy=10) for t in range(0,3601,300)]
     points[6]=point(1800,1,2)
@@ -174,7 +189,7 @@ def test_inputs_are_not_modified_and_day_mcp_share_bounded_safe_evidence(tmp_pat
             c.execute('INSERT INTO positions VALUES(?,?,?,?,?,?,?,?)',(ph['device_id'],str(i),p['ts'],p['lat'],p['lon'],p['accuracy'],None,'test'))
     site=report_data.build_day_report('2026-10-20')
     daily=mcp_reports.daily('2026-10-20')
-    assert site['location_algorithm']==daily['data_quality']['location_algorithm']=='stay-v2'
+    assert site['location_algorithm']==daily['data_quality']['location_algorithm']==location_model.VERSION
     assert site['schema_version']==3 and len(site['place_diagnostics'])==1
     assert daily['locations']['visits'][0]['departure_window']['latest']=='2026-10-20T08:10:00+08:00'
     assert daily['locations']['visits'][1]['short_visit'] is True

@@ -19,6 +19,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 ROOT=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(ROOT))
 BASE="https://selfview.tiantaishiju.top"
 RESOURCE=BASE+"/mcp"
 CALLBACK="https://chatgpt.com/connector/oauth/selfview-verification"
@@ -63,7 +64,8 @@ async def exercise(token, day):
             assert all('sleep' in d for d in week.structured_content['days'])
             assert daily.structured_content['dorm_limit']['limit_seconds']==7200
             assert 'possible_upper_seconds' in daily.structured_content['dorm_limit']
-            assert daily.structured_content['data_quality']['location_algorithm']=='stay-v2'
+            from server.location_model import VERSION as LOCATION_VERSION
+            assert daily.structured_content['data_quality']['location_algorithm']==LOCATION_VERSION
             assert week.structured_content['dorm_limit']['limit_seconds_per_day']==7200
             assert all('dorm_limit' in d for d in week.structured_content['days'])
             return {'sdk_tools':len(tools.tools),'daily':True,'weekly':True,'sync_status':True,'search_fetch':True,
@@ -75,7 +77,8 @@ def main():
     label='Self View 验收连接（自动撤销） '+run
     report={};grant=None;access=None
     with httpx.Client(base_url=BASE,proxy=os.environ.get('HTTPS_PROXY'),trust_env=False,timeout=35,follow_redirects=False) as c:
-        r=c.get('/healthz');r.raise_for_status();report['version']=r.json()['version'];assert report['version']=='0.6.0'
+        from server.space import VERSION
+        r=c.get('/healthz');r.raise_for_status();report['version']=r.json()['version'];assert report['version']==VERSION
         r=c.post('/mcp',headers={'Accept':'application/json, text/event-stream'},json={'jsonrpc':'2.0','id':1,'method':'tools/list'})
         assert r.status_code==401 and 'resource_metadata=' in r.headers.get('www-authenticate','')
         report['unauthenticated_blocked']=True

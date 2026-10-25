@@ -15,6 +15,7 @@ def main():
     p.add_argument("--platform", default="windows")
     p.add_argument("--password-stdin", action="store_true", help="从标准输入读取新密码，不在命令参数中传递")
     p.add_argument("--keep-sessions", action="store_true", help="保留已记住的登录会话")
+    p.add_argument('--require-change',action='store_true',help='初始临时密码须在首次登录后修改')
     args = p.parse_args()
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -24,12 +25,16 @@ def main():
             raise SystemExit("凭据文件已存在；不会覆盖。")
         password = secrets.token_urlsafe(21)
         db.set_password(password)
+        if args.require_change:
+            with db.connect() as c:c.execute("INSERT OR REPLACE INTO settings VALUES('password_change_required','1')")
         output.write_text(password + "\n", encoding="utf-8")
     elif args.action == "password":
         if not args.password_stdin:
             raise SystemExit("修改密码需要 --password-stdin")
         password = sys.stdin.read().rstrip("\r\n")
         db.set_password(password, invalidate_sessions=not args.keep_sessions)
+        with db.connect() as c:
+            c.execute("INSERT OR REPLACE INTO settings VALUES('password_change_required',?)",('1' if args.require_change else '0',))
         output.write_text(password + "\n", encoding="utf-8")
     elif args.action == "device":
         output.write_text(json.dumps(db.create_device(args.name, args.platform), ensure_ascii=False), encoding="utf-8")

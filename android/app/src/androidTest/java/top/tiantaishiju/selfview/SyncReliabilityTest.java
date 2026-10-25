@@ -106,4 +106,27 @@ public class SyncReliabilityTest {
         else assertTrue("Unexpected system network state: "+state,java.util.Arrays.asList("available","partial","no_buckets").contains(state));
         store.put("events",event("still-records"));assertTrue(store.count()>0);
     }
+    @Test public void pairingKeepsSpacePathAndSpaceName()throws Exception{
+        store.pair("https://example.test/s/partner","test-code",(address,body,token)->{
+            assertEquals("https://example.test/s/partner/api/v1/enroll",address);
+            return pairedResponse("partner-phone","android").put("space_name","她的空间");
+        });
+        assertEquals("https://example.test/s/partner",store.prefs.getString("url",""));
+        assertEquals("她的空间",store.prefs.getString("space_name",""));
+    }
+    @Test public void realPrefixedServerAcceptsAllTelemetryAndConfirmsTheQueue()throws Exception{
+        android.os.Bundle arguments=InstrumentationRegistry.getArguments();
+        org.junit.Assume.assumeTrue(arguments.containsKey("space_pair_code"));
+        store.pair(arguments.getString("space_pair_server"),arguments.getString("space_pair_code"));
+        assertEquals("她的空间",store.prefs.getString("space_name",""));
+        long now=System.currentTimeMillis();
+        store.prefs.edit().putLong("usage_until",now).putBoolean("enabled",true).putString("network_collection_state","available").putLong("network_collected_at",now).commit();
+        store.put("events",event("scoped-event"));
+        store.put("positions",position("scoped-position-a",(now-360000)/1000.0));
+        store.put("positions",position("scoped-position-b",(now-60000)/1000.0));
+        store.putNetwork(NetworkCollector.window(android.net.ConnectivityManager.TYPE_WIFI,10101,now-3600000,now-60000,1000,100,now,new String[]{"test.app"},"Test app"),now);
+        store.upload();
+        assertEquals(0,store.count());assertFalse(store.hasPending());
+        assertTrue(store.prefs.getLong("uploaded",0)>0);
+    }
 }

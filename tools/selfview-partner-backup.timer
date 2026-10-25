@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily independent partner space backup
+
+[Timer]
+OnCalendar=*-*-* 20:45:00 UTC
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

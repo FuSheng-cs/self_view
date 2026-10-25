@@ -5,7 +5,7 @@ import math
 
 from .analytics import meters
 
-VERSION = "stay-v2"
+VERSION = "stay-v2.1"
 MAX_GAP = 900
 MIN_VISIT = 120
 
@@ -61,6 +61,20 @@ def _observations(points, places):
             if current["key"] != left["key"] or not current["strong"]:
                 observations[i]["key"] = left["key"] if left["key"] in current["candidates"] else None
                 observations[i]["strong"] = False
+    # Poor fixes overlapping neighbouring buildings do not constitute a change
+    # of place merely because the nearest centre changed by a few metres.
+    for o in observations:
+        if not o['strong'] and len(o['candidates'])>1:o['key']=None
+    # Bridge a short ambiguous run only when both independent anchors agree.
+    anchor=None
+    for i,o in enumerate(observations):
+        if not o['strong']:continue
+        if anchor is not None:
+            left=observations[anchor]
+            if o['key']==left['key'] and o['ts']-left['ts']<=MAX_GAP:
+                for middle in observations[anchor+1:i]:
+                    if left['key'] in middle['candidates']:middle['key']=left['key']
+        anchor=i
     return observations
 
 
@@ -96,7 +110,8 @@ def derive(points, places):
         lo, hi = group[0]["left"], group[-1]["right"]
         nodes = observations[lo:hi+1]
         raw = [p for o in nodes for p in o["raw"]]
-        key = group[0]["key"]
+        keys={edge['key'] for edge in group if edge['key'] is not None}
+        key=next(iter(keys)) if len(keys)==1 else None
         evidence = []
         for edge in group:
             _evidence_append(evidence, {k: edge[k] for k in ("start", "end", "confidence", "place_ids")})
@@ -143,10 +158,15 @@ def derive(points, places):
         edge = {"start": left["ts"], "end": right["ts"], "key": key,
                 "left": i-1, "right": i, "confidence": "supported" if supported else "approximate",
                 "place_ids": [key] if supported else candidates}
-        if group and (group[-1]["end"] != edge["start"] or group[-1]["key"] != key or
-                      (key is None and meters((group[0]["point"]["lat"], group[0]["point"]["lon"]),
-                                               (right["point"]["lat"], right["point"]["lon"])) > 150)):
-            flush();group=[]
+        if group:
+            anchors={row['key'] for row in group if row['key'] is not None}
+            disagree=bool(key and anchors and key not in anchors)
+            unsupported_bridge=bool(anchors and key is None and not anchors.intersection(candidates))
+            retroactive_assignment=bool(key and not anchors and any(key not in row['place_ids'] for row in group))
+            wandered=not anchors and key is None and meters((group[0]['point']['lat'],group[0]['point']['lon']),
+                                                           (right['point']['lat'],right['point']['lon']))>150
+            if group[-1]['end']!=edge['start'] or disagree or unsupported_bridge or retroactive_assignment or wandered:
+                flush();group=[]
         edge["point"] = left["point"]
         group.append(edge)
     flush()

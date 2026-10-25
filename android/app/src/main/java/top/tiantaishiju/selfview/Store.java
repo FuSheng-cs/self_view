@@ -57,7 +57,7 @@ public class Store extends SQLiteOpenHelper {
     public void saveToken(String token)throws Exception{if(!encryptedToken(token).commit())throw new IOException("设备凭据保存未完成");}
     public void saveConnection(String url,JSONObject result)throws Exception{
         SharedPreferences.Editor e=encryptedToken(result.getString("token"));
-        if(!e.putString("url",url).putString("device_id",result.getString("device_id")).putString("name",result.getString("name")).putString("sync_blocked","").putString("upload_error","").putLong("retry_not_before",0).commit())throw new IOException("连接信息保存未完成");
+        if(!e.putString("url",url).putString("device_id",result.getString("device_id")).putString("name",result.getString("name")).putString("space_name",result.optString("space_name","")).putString("sync_blocked","").putString("upload_error","").putLong("retry_not_before",0).commit())throw new IOException("连接信息保存未完成");
     }
     public void pair(String url,String code)throws Exception{pair(url,code,Store::post);}
     void pair(String url,String code,Transport transport)throws Exception{

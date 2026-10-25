@@ -32,7 +32,8 @@ def compare(reports):
             _,found=analytics.derive_track(pts,report['places']);new_stays.extend(found)
         rows.append({'date':report['date'],'input_accepted_points':points_count,
                      'before':metrics(report['stays']),'after':metrics(new_stays)})
-    return {'candidate':'stay-v2','rows':rows,'raw_coordinates_included':False,
+    from server.location_model import VERSION
+    return {'candidate':VERSION,'rows':rows,'raw_coordinates_included':False,
             'scope':'same accepted track points; pre-update report stays are the baseline',
             'accuracy_claim':'Yield comparison only. Independent location/time labels are required for actual accuracy.'}
 

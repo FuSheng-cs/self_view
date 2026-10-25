@@ -1,5 +1,6 @@
 # Self View 0.6.0：从使用时长到有依据的活动记录
 
+> 当前状态：本文是原本地阶段记录；功能已随0.7.1上线，最新验证与手机待办以[项目状态](项目状态.md)及[第二轮说明](第二轮迭代与独立空间-0.7.1.md)为准。
 更新：2026-10-25。**本地候选，尚未部署服务器或更新生产采集端。** 本版包含0.5.0地点识别改进；线上仍以[项目状态](项目状态.md)记载的上次发布为准。
 
 ## 交付与使用
@@ -82,7 +83,7 @@ ai/YYYY-MM-DD.jsonl
 历史回填（部署后在服务器运行；本轮没有执行）：
 
 ```bash
-SELFVIEW_DB=~/selfview/data/selfview.db ../.venv/bin/python tools/build-ai-journal.py --start 2026-10-18 --end 2026-10-24
+SELFVIEW_DB="$HOME/selfview/data/selfview.db" "$HOME/selfview/.venv/bin/python" tools/build-ai-journal.py --start 2026-10-18 --end 2026-10-24
 ```
 
 MCP仍是原有5个只读工具。日报新增有依据的行为区间和后台进程峰值；周报每日最多24段、日报最多120段，优先保留手动确认与较长活动后按时间排列，超出标记截断，可逐日进一步查询或从网站下载。`include_locations=false`同时移除行为地点摘要与自由文本活动说明。MCP不提供修改接口，也不输出原始坐标。具体画像、分析与建议可由用户在ChatGPT等模型中请求，不在服务器自动调用外部模型或产生额外模型费用。

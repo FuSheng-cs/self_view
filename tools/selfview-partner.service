@@ -1,0 +1,22 @@
+[Unit]
+Description=Self View independent partner space
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/selfview/current
+Environment=SELFVIEW_DB=%h/selfview/spaces/partner/data/selfview.db
+Environment=SELFVIEW_URL=https://selfview.tiantaishiju.top/s/partner
+Environment=SELFVIEW_SPACE_NAME=她的空间
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-%h/selfview/secrets/amap.env
+ExecStart=%h/selfview/.venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 47866 --root-path /s/partner --no-access-log --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=350M
+CPUQuota=60%
+
+[Install]
+WantedBy=default.target

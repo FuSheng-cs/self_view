@@ -25,7 +25,7 @@ try:
 except ImportError:
     from windows_metrics import Metrics
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 
 LABELS = {"code.exe": "Visual Studio Code", "msedge.exe": "Microsoft Edge", "chrome.exe": "Google Chrome",
           "obsidian.exe": "Obsidian", "wechat.exe": "微信", "weixin.exe": "微信", "qq.exe": "QQ",

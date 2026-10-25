@@ -1,0 +1,8 @@
+[Unit]
+Description=Verified Self View partner SQLite backup
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=true
+ExecStart=%h/selfview/.venv/bin/python %h/selfview/current/tools/backup.py --source %h/selfview/spaces/partner/data/selfview.db --directory %h/selfview/spaces/partner/backups --keep 14

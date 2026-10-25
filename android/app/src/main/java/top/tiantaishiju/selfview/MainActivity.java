@@ -129,7 +129,9 @@ public class MainActivity extends Activity {
         if(enabled&&location&&"stale".equals(RecorderState.locationHealth(this,store.prefs)))explanation.setText("位置采样出现延迟，正在自动恢复；应用记录和已有待传数据仍保留。可在下方查看最近位置与恢复状态。");
         primary.setText(pausing?"正在暂停…":!paired?"开始连接":enabled?"暂停记录":"开始记录");primary.setEnabled(!pausing);
         connectionSettings.setVisibility(paired?View.VISIBLE:View.GONE);
-        connectionName.setText(paired?"已连接 · "+store.prefs.getString("name","这台手机"):"1. 连接手机");
+        String spaceName=store.prefs.getString("space_name","");
+        if(spaceName.isEmpty())spaceName=store.prefs.getString("url","").contains("/s/partner")?"她的空间":"我的空间";
+        connectionName.setText(paired?"已连接 · "+spaceName+" · "+store.prefs.getString("name","这台手机"):"1. 连接手机");
         usageState.setText(usage?"已开启":"去开启 · 用于统计应用前台时长");usageState.setTextColor(usage?GREEN:BLUE);
         locationState.setText(location?(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED?"已允许精确定位":"仅大致位置 · 可开启精确定位"):"去授权 · 用于路线和停留记录");locationState.setTextColor(location?GREEN:BLUE);
         boolean background=Build.VERSION.SDK_INT<29||checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED;backgroundState.setText(background?"已允许 · 系统允许时可恢复后台定位":"查看系统权限 · 始终允许有助于被回收后恢复");backgroundState.setTextColor(background?GREEN:BLUE);

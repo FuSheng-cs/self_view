@@ -14,12 +14,13 @@ from urllib.parse import urlparse
 import httpx
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel as PydanticModel, ConfigDict, Field
 
 from . import analytics, db, dorm_limit, sync, report_data, sleep_edits, observations, behavior
 from .observations import Observation
+from .space import Space, VERSION
 
 ROOT = Path(__file__).resolve().parent.parent
 failures = defaultdict(list)
@@ -30,6 +31,7 @@ class BaseModel(PydanticModel):
 
 
 def create_app():
+    space = Space.configured()
     @asynccontextmanager
     async def lifespan(app):
         db.initialize()
@@ -37,15 +39,16 @@ def create_app():
             yield
 
 
-    app = FastAPI(title="Self View", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title="Self View", docs_url=None, redoc_url=None, lifespan=lifespan, root_path=space.prefix)
 
 
     @app.middleware("http")
     async def boundary(request: Request, call_next):
+        path = space.local_path(request)
         origin = request.headers.get("origin")
-        configured = os.environ.get("SELFVIEW_URL", "").rstrip("/")
+        configured = space.origin
         protocol_paths = {"/mcp", "/register", "/token", "/revoke"}
-        if request.method in {"POST", "PUT", "DELETE", "PATCH"} and origin and request.url.path not in protocol_paths:
+        if request.method in {"POST", "PUT", "DELETE", "PATCH"} and origin and path not in protocol_paths:
             expected = configured or str(request.base_url).rstrip("/")
             if origin != expected:
                 return JSONResponse({"detail": "请求来源不匹配"}, status_code=403)
@@ -55,12 +58,12 @@ def create_app():
             return JSONResponse({"detail": "无效的请求长度"}, status_code=400)
         if length > 2_000_000:
             return JSONResponse({"detail": "上传批次过大"}, status_code=413)
-        if request.url.path in {"/register", "/authorize", "/token"}:
+        if path in {"/register", "/authorize", "/token"}:
             try:
-                rate_limit("oauth:"+request.url.path+":"+(request.client.host if request.client else "local"), 120 if request.url.path=="/token" else 30)
+                rate_limit("oauth:"+path+":"+(request.client.host if request.client else "local"), 120 if path=="/token" else 30)
             except HTTPException as error:
                 return JSONResponse({"error":"temporarily_unavailable", "error_description":error.detail}, status_code=429, headers={"Retry-After":"60"})
-        if request.url.path == "/token" and request.method == "POST":
+        if path == "/token" and request.method == "POST":
             from urllib.parse import parse_qs
             values = parse_qs((await request.body()).decode("utf-8", errors="replace")).get("resource", [])
             if values and values != [mcp_oauth.resource]:
@@ -73,27 +76,29 @@ def create_app():
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.amap.com https://*.autonavi.com; "
             "connect-src 'self' https://*.amap.com https://*.autonavi.com; worker-src 'self' blob:; "
             "frame-ancestors 'none'; base-uri 'self'")
-        if request.url.path == "/map-frame":
+        if path == "/map-frame":
             # The vendor SDK uses eval internally. Confine that requirement to the
             # map document; the dashboard retains its stricter script policy.
             response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(
                 "script-src 'self'", "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://*.amap.com").replace("frame-ancestors 'none'", "frame-ancestors 'self'")
             response.headers["X-Frame-Options"] = "SAMEORIGIN"
-        if request.url.path.startswith(("/api", "/oauth", "/.well-known")) or request.url.path in protocol_paths or request.url.path=="/authorize":
+        if path.startswith(("/api", "/oauth", "/.well-known")) or path in protocol_paths or path=="/authorize":
             response.headers["Cache-Control"] = "no-store"
-        if request.url.path.startswith("/oauth"):
+        if path.startswith("/oauth"):
             response.headers["Referrer-Policy"] = "strict-origin" if response.headers.get("content-type", "").startswith("text/html") else "no-referrer"
-        elif request.url.path in {"/", "/map-frame"}:
+        elif path in {"/", "/map-frame"}:
             response.headers["Cache-Control"] = "no-cache"
         return response
 
 
     def owner(request: Request):
-        token = request.cookies.get("selfview_session", "")
+        token = request.cookies.get(space.cookie, "")
         with db.connect() as c:
             found = c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND expires>?", (db.digest(token), time.time())).fetchone()
         if not found:
             raise HTTPException(401, "请先登录")
+        if space.must_change_password() and space.local_path(request) not in {'/api/v1/me','/api/v1/password','/api/v1/logout'}:
+            raise HTTPException(403, '请先修改临时密码')
         return True
 
 
@@ -151,28 +156,64 @@ def create_app():
             c.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
             c.execute("INSERT INTO sessions VALUES(?,?)", (db.digest(token), time.time() + 30 * 86400))
         secure = os.environ.get("SELFVIEW_URL", "").startswith("https://")
-        response.set_cookie("selfview_session", token, httponly=True, secure=secure, samesite="strict", max_age=30 * 86400)
-        return {"ok": True}
+        response.set_cookie(space.cookie, token, httponly=True, secure=secure, samesite="strict", max_age=30 * 86400, path=space.cookie_path)
+        return {"ok": True, 'space':space.metadata(request), 'password_change_required':space.must_change_password()}
 
 
     @app.post("/api/v1/logout")
     def logout(request: Request, response: Response, _=Depends(owner)):
         with db.connect() as c:
-            c.execute("DELETE FROM sessions WHERE token_hash=?", (db.digest(request.cookies.get("selfview_session", "")),))
-        response.delete_cookie("selfview_session")
+            c.execute("DELETE FROM sessions WHERE token_hash=?", (db.digest(request.cookies.get(space.cookie, "")),))
+        response.delete_cookie(space.cookie, path=space.cookie_path)
         return {"ok": True}
 
 
     @app.get("/api/v1/me")
-    def me(_=Depends(owner)):
-        return {"ok": True, "timezone": "Asia/Shanghai"}
+    def me(request:Request, _=Depends(owner)):
+        return {"ok": True, "timezone": "Asia/Shanghai", 'space':space.metadata(request),
+                'password_change_required':space.must_change_password()}
+
+    class ChangePassword(BaseModel):
+        current_password: str = Field(min_length=1,max_length=500)
+        new_password: str = Field(min_length=8,max_length=500)
+
+    @app.put('/api/v1/password')
+    def change_password(body:ChangePassword,request:Request,response:Response,_=Depends(owner)):
+        rate_limit('password:'+(request.client.host if request.client else 'local'))
+        with db.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            old = c.execute("SELECT value FROM settings WHERE key='password'").fetchone()
+            if not old or not db.check_password(body.current_password,old[0]):
+                raise HTTPException(401,'当前密码不正确')
+            if body.current_password == body.new_password:
+                raise HTTPException(422,'新密码须与原密码不同')
+            c.execute("UPDATE settings SET value=? WHERE key='password'",(db.password_hash(body.new_password),))
+            c.execute("INSERT OR REPLACE INTO settings VALUES('password_change_required','0')")
+            c.execute('DELETE FROM sessions')
+            c.execute('UPDATE mcp_grants SET revoked=1')
+            token = secrets.token_urlsafe(40)
+            c.execute('INSERT INTO sessions VALUES(?,?)',(db.digest(token),time.time()+30*86400))
+        response.set_cookie(space.cookie,token,httponly=True,secure=space.public_url.startswith('https:'),
+                            samesite='strict',max_age=30*86400,path=space.cookie_path)
+        return {'ok':True,'space':space.metadata(request),'password_change_required':False}
+
+    class SpaceName(BaseModel):
+        name:str=Field(min_length=1,max_length=40)
+
+    @app.put('/api/v1/space/name')
+    def rename_space(body:SpaceName,request:Request,_=Depends(owner)):
+        if not body.name.strip(): raise HTTPException(422,'请填写空间名称')
+        with db.connect() as c:
+            c.execute("INSERT OR REPLACE INTO settings VALUES('space_name',?)",(body.name.strip(),))
+            c.execute("INSERT INTO settings VALUES('behavior_policy_revision','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
+        return {'ok':True,'space':space.metadata(request)}
 
 
     @app.get("/api/v1/map-config")
     def map_config(_=Depends(owner)):
         key = os.environ.get("AMAP_JS_KEY", "")
         enabled = bool(key and os.environ.get("AMAP_SECURITY_CODE", ""))
-        return {"enabled": enabled, "key": key if enabled else "", "service_host": "/_AMapService"}
+        return {"enabled": enabled, "key": key if enabled else "", "service_host": space.path('/_AMapService')}
 
 
     @app.get("/_AMapService/{path:path}")
@@ -251,7 +292,8 @@ def create_app():
             else:
                 c.execute("INSERT INTO devices(id,name,platform,token_hash,created) VALUES(?,?,?,?,?)",
                           (device_id, row["name"], row["platform"], db.digest(token), time.time()))
-        return {"device_id": device_id, "token": token, "name": row["name"], "platform": row["platform"]}
+        return {"device_id": device_id, "token": token, "name": row["name"], "platform": row["platform"],
+                'space_id':space.id,'space_name':space.name()}
 
 
     class Event(BaseModel):
@@ -294,7 +336,7 @@ def create_app():
     @app.get('/ingest/v1/capabilities')
     @app.post('/ingest/v1/capabilities')
     def capabilities(d=Depends(device)):
-        return {'observation_schema': 1, 'network_scope': ['device', 'uid'], 'version': '0.6.0'}
+        return {'observation_schema': 1, 'network_scope': ['device', 'uid'], 'version': VERSION, 'space_id':space.id,'space_name':space.name()}
 
 
     @app.post("/ingest/v1/batch")
@@ -588,7 +630,7 @@ def create_app():
 
     @app.get("/healthz")
     def health():
-        return {"ok": True, "version": "0.6.0"}
+        return {"ok": True, "version": VERSION, 'space_id':space.id}
 
 
     @app.get("/downloads/{name}")
@@ -602,13 +644,13 @@ def create_app():
 
 
     @app.get("/")
-    def index():
-        return FileResponse(ROOT / "web" / "index.html")
+    def index(request:Request):
+        return HTMLResponse(space.render((ROOT / 'web' / 'index.html').read_text(encoding='utf-8'),request))
 
 
     @app.get("/map-frame")
-    def map_frame(_=Depends(owner)):
-        return FileResponse(ROOT / "web" / "map-frame.html")
+    def map_frame(request:Request,_=Depends(owner)):
+        return HTMLResponse(space.render((ROOT / 'web' / 'map-frame.html').read_text(encoding='utf-8'),request))
 
 
     app.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")

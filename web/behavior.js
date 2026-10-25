@@ -62,13 +62,15 @@
       const names={available:'已读到计数',partial:'仅有部分数据',no_buckets:'系统尚无完整历史桶',permission_denied:'使用情况权限不足',unsupported:'系统计数暂不可用',warming_up:'正在建立计数基线',counter_reset:'网卡或计数已重置',not_collected:'等待首次采集',unavailable:'系统暂未提供数据'};
       $('devices-list').querySelectorAll('.device-card').forEach((card,index)=>{
         const status=state.data.devices[index]?.status||{},dl=card.querySelector('dl');if(!dl)return;
+        dl.querySelectorAll('[data-network-detail]').forEach(row=>row.remove());
         const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent='流量证据（上次报告）';
+        dt.dataset.networkDetail='true';dd.dataset.networkDetail='true';
         dd.textContent=names[status.network_collection_state]||'采集端尚未报告，更新后可用';dl.append(dt,dd);
       });
     }
     if(view==='insights'){
       renderNetwork();insights();
-      for(const format of ['json','jsonl']){$('ai-'+format).href=`/api/v1/ai/export?date=${encodeURIComponent(state.data.date)}&format=${format}`;$('ai-'+format).hidden=state.demo;}
+      for(const format of ['json','jsonl']){$('ai-'+format).href=appUrl(`/api/v1/ai/export?date=${encodeURIComponent(state.data.date)}&format=${format}`);$('ai-'+format).hidden=state.demo;}
       $('app-purpose-form').hidden=state.demo;
     }
   }

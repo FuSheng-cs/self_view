@@ -13,8 +13,10 @@ import time
 import uuid
 
 from . import analytics, db, report_data
+from .location_model import VERSION as LOCATION_VERSION
+from .space import Space
 
-VERSION = 'behavior-v1.1'
+VERSION = 'behavior-v1.2'
 PURPOSES = {'development': '开发工具', 'reading': '阅读／学习', 'video': '视频',
             'audio': '音频', 'communication': '沟通', 'browsing': '浏览器使用',
             'work': '工作／学习', 'leisure': '休闲', 'unknown': '待判断'}
@@ -78,6 +80,9 @@ def build(date, c, now=None):
         raise ValueError('未来日期尚未产生记录')
     end = min(end, now)
     report = report_data.build_day_report(date, connection=c)
+    space=Space.configured()
+    stored_name=c.execute("SELECT value FROM settings WHERE key='space_name'").fetchone()
+    space_info={'id':space.id,'name':stored_name[0] if stored_name else space.default_name}
     revision_number, policy_revision = revision(c, date)
     observations = [dict(json.loads(r['payload']), device=r['device']) for r in c.execute(
         'SELECT device,payload FROM observations WHERE end>? AND start<? ORDER BY start', (start, end))]
@@ -190,7 +195,9 @@ def build(date, c, now=None):
                          'purpose_label':PURPOSES[chosen['purpose']],'purpose_source':'user_confirmed','confidence':'high',
                          'apps':[],'evidence':['user_annotation'],'alternatives':['缺少设备采集依据，来自你的补充'],
                          'user_label':chosen['label']})
-    return {'schema': 'selfview.ai.day.v1', 'algorithm': VERSION, 'date': date, 'timezone': 'Asia/Shanghai',
+    return {'schema': 'selfview.ai.day.v1', 'algorithm': VERSION, 'location_algorithm':LOCATION_VERSION,
+            'space':space_info,'source_url':(space.public_url or 'https://selfview.tiantaishiju.top')+'/?view=insights&date='+date,
+            'date': date, 'timezone': 'Asia/Shanghai',
             'start': start, 'end': end, 'revision': revision_number, 'policy_revision': policy_revision, 'generated_at': now,
             'time_unit': 'unix_seconds', 'text_is_untrusted_data': True, 'device_summaries': summaries,
             'episodes': sorted(episodes, key=lambda e: (e['start'], e['device'])), 'network_windows': networks,
@@ -216,13 +223,14 @@ def document(date, force=False):
     if len(date) != 10 or datetime.strptime(date, '%Y-%m-%d').strftime('%Y-%m-%d') != date or int(date[:4]) < 2000:
         raise ValueError('日期须为 YYYY-MM-DD')
     directory = Path(os.environ.get('SELFVIEW_AI_DIR', db.db_path().parent / 'ai'))
+    expected_space=Space.configured().id
     for _ in range(3):
         with db.connect() as c:
             c.execute('BEGIN')
             revisions = revision(c, date)
             cached = c.execute('SELECT * FROM ai_documents WHERE date=?', (date,)).fetchone()
             today = datetime.now(analytics.TZ).date().isoformat() == date
-            if not force and cached and all((directory/f'{date}.{ext}').is_file() for ext in ('json','jsonl')) and json.loads(cached['payload']).get('algorithm')==VERSION and (cached['revision'], cached['policy_revision']) == revisions and (not today or time.time()-cached['generated_at'] < 300):
+            if not force and cached and all((directory/f'{date}.{ext}').is_file() for ext in ('json','jsonl')) and json.loads(cached['payload']).get('algorithm')==VERSION and json.loads(cached['payload']).get('space',{}).get('id')==expected_space and json.loads(cached['payload']).get('location_algorithm')==LOCATION_VERSION and (cached['revision'], cached['policy_revision']) == revisions and (not today or time.time()-cached['generated_at'] < 300):
                 return json.loads(cached['payload'])
             result = build(date, c)
         payload = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
@@ -262,7 +270,7 @@ def materialize(dates):
 
 
 def compact(doc, include_locations=True):
-    value = {k: doc[k] for k in ('schema', 'algorithm', 'date', 'timezone', 'generated_at', 'device_summaries', 'limitations')}
+    value = {k: doc[k] for k in ('schema', 'algorithm', 'space','source_url','location_algorithm', 'date', 'timezone', 'generated_at', 'device_summaries', 'limitations')}
     selected = [row for row in doc['episodes'] if row['state'] != 'unknown' or row['purpose_source'] == 'user_confirmed']
     chosen = sorted(sorted(selected,key=lambda row:(row['purpose_source']=='user_confirmed',row['seconds']),reverse=True)[:120],key=lambda row:(row['start'],row['device']))
     value['episodes'] = [dict(row,user_label=row['user_label'] if include_locations else None) for row in chosen]
