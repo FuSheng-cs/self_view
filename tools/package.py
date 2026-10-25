@@ -12,14 +12,17 @@ if apk.exists():
     shutil.copy2(apk,dist/"selfview-android.apk")
 with zipfile.ZipFile(dist/"selfview-windows.zip","w",zipfile.ZIP_DEFLATED) as z:
     z.write(ROOT/"collectors/windows.py","windows.py")
+    z.write(ROOT/"collectors/windows_metrics.py","windows_metrics.py")
     z.write(ROOT/"tools/Install-Windows.ps1","Install-Windows.ps1")
-    z.writestr("使用说明.txt", """Self View Windows 客户端 0.3.2
+    z.writestr("使用说明.txt", """Self View Windows 客户端 0.4.0（需要服务端0.6.0）
 
 需要 Python 3.11 或更高版本。解压后，用 PowerShell 运行：
 powershell -ExecutionPolicy Bypass -File .\\Install-Windows.ps1
 
 打开 https://selfview.tiantaishiju.top ，登录后到“设备”生成一次性配对码。
-客户端约5秒采样、30秒落盘、5分钟上传；仅采集前台进程名称和空闲状态，不读取窗口标题、截图或键盘内容。
+客户端约5秒检查前台和输入状态，30秒读取CPU/物理网卡计数；行为证据合并为1–5分钟窗口，约5分钟上传。
+采集进程名称、CPU占用、整机物理网卡收发字节和空闲／锁屏状态，不读取窗口标题、网络内容、IP、URL、截图或键盘内容。
+整机流量不能归属到前台应用；服务器需要先升级为0.6.0。旧服务器不支持时，新证据保留在本机，不会误当已上传。
 任务计划程序的 SelfView Collector 负责登录启动、异常恢复及每5分钟运行检查；已有实例运行时忽略重复启动。
 断网时保留本机队列，凭据使用当前 Windows 用户的 DPAPI 加密。默认目录为 %LOCALAPPDATA%\\SelfView，实际以安装脚本输出和任务参数为准。
 可用 -InstallDirectory '绝对路径' 选择目录。迁移时保留原 config.json 和 SQLite 队列，不同时运行两个目录。

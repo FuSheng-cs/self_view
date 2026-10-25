@@ -24,6 +24,7 @@ public final class SyncEngine {
             long now=System.currentTimeMillis();boolean manual="manual".equals(reason);
             s.prefs.edit().putLong("worker_at",now).putString("worker_reason",reason).commit();
             try{UsageWorker.collect(context);}catch(Exception error){s.prefs.edit().putString("usage_error","应用补读暂未完成，已有数据仍会上传").commit();}
+            NetworkCollector.collect(context);
             RecorderState.tryLocation(context,false);
             if(!manual&&!s.prefs.getString("sync_blocked","").isEmpty())return Outcome.BLOCKED;
             if(now<s.prefs.getLong("retry_not_before",0)&&(!manual||s.prefs.getBoolean("server_retry_after",false)))return Outcome.RETRY;

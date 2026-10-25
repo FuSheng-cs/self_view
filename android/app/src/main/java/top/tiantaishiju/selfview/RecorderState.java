@@ -35,6 +35,7 @@ public final class RecorderState {
     public static JSONObject snapshot(Context c,SharedPreferences p)throws Exception{
         ActivityManager am=(ActivityManager)c.getSystemService(Context.ACTIVITY_SERVICE);PowerManager pm=(PowerManager)c.getSystemService(Context.POWER_SERVICE);
         return new JSONObject().put("status_sampled_at",System.currentTimeMillis()/1000.0).put("collector","Self View Android").put("app_version",BuildConfig.VERSION_NAME).put("enabled",p.getBoolean("enabled",false))
+            .put("network_collection_state",p.getString("network_collection_state","not_collected")).put("network_collected_at",p.getLong("network_collected_at",0)/1000.0)
             .put("permission_usage",UsageWorker.allowed(c)).put("permission_location",!locationAllowed(c)?"denied":fine(c)?"precise":"approximate").put("permission_background_location",Build.VERSION.SDK_INT<29||c.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED)
             .put("location_enabled",locationOn(c)).put("notification_enabled",((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).areNotificationsEnabled()).put("battery_exempt",pm.isIgnoringBatteryOptimizations(c.getPackageName())).put("background_restricted",Build.VERSION.SDK_INT>=28&&am.isBackgroundRestricted())
             .put("location_state",locationDescription(c,p)).put("location_service_running",LocationService.running).put("error",p.getString("usage_error","")).put("recovery_note",p.getString("recovery_note",""))

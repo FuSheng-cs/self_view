@@ -13,12 +13,13 @@ from typing import Literal
 from urllib.parse import urlparse
 import httpx
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel as PydanticModel, ConfigDict, Field
 
-from . import analytics, db, dorm_limit, sync, report_data, sleep_edits
+from . import analytics, db, dorm_limit, sync, report_data, sleep_edits, observations, behavior
+from .observations import Observation
 
 ROOT = Path(__file__).resolve().parent.parent
 failures = defaultdict(list)
@@ -286,11 +287,18 @@ def create_app():
         events: list[Event] = Field(default_factory=list, max_length=2500)
         sessions: list[UsageSession] = Field(default_factory=list, max_length=2500)
         positions: list[Position] = Field(default_factory=list, max_length=2500)
+        observations: list[Observation] = Field(default_factory=list, max_length=2500)
         status: dict = Field(default_factory=dict)
 
 
+    @app.get('/ingest/v1/capabilities')
+    @app.post('/ingest/v1/capabilities')
+    def capabilities(d=Depends(device)):
+        return {'observation_schema': 1, 'network_scope': ['device', 'uid'], 'version': '0.6.0'}
+
+
     @app.post("/ingest/v1/batch")
-    def ingest(body: Batch, d=Depends(device)):
+    def ingest(body: Batch, tasks: BackgroundTasks, d=Depends(device)):
         now = time.time()
         timestamps = [e.ts for e in body.events] + [p.ts for p in body.positions]
         timestamps += [t for s in body.sessions for t in (s.start, s.end)]
@@ -299,7 +307,11 @@ def create_app():
         if any(s.end < s.start or s.end - s.start > 7 * 86400 for s in body.sessions):
             raise HTTPException(422, "会话起止时间无效")
         try:
-            encoded = json.dumps(body.model_dump(), sort_keys=True, separators=(",", ":"), allow_nan=False)
+            canonical = body.model_dump()
+            # Preserve hashes for batches frozen before observation support existed.
+            if 'observations' not in body.model_fields_set:
+                canonical.pop('observations')
+            encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":"), allow_nan=False)
         except (ValueError, TypeError):
             raise HTTPException(422, "状态信息包含无效数值") from None
         if len(json.dumps(body.status, ensure_ascii=False).encode()) > 8000:
@@ -316,7 +328,7 @@ def create_app():
                 if previous["payload_hash"] and previous["payload_hash"] != payload_hash:
                     raise HTTPException(409, "同一批次标识对应不同内容，请保留本地数据并检查客户端")
                 c.execute("UPDATE devices SET received=? WHERE id=?", (now, d["id"]))
-                return {"ok": True, "batch_id": body.id, "duplicate": True}
+                return {"ok": True, "batch_id": body.id, "duplicate": True, 'observations': len(body.observations)}
             for e in body.events:
                 c.execute("INSERT OR IGNORE INTO usage_events VALUES(?,?,?,?,?,?,?)",
                           (d["id"], e.id, e.ts, e.app, e.label or e.app, e.kind, e.instance))
@@ -330,16 +342,29 @@ def create_app():
             for p in body.positions:
                 c.execute("INSERT OR IGNORE INTO positions VALUES(?,?,?,?,?,?,?,?)",
                           (d["id"], p.id, p.ts, p.lat, p.lon, p.accuracy, p.speed, p.provider))
+            observations.save(c, d['id'], body.observations, now)
+            touched = {datetime.fromtimestamp(t, analytics.TZ).date().isoformat() for t in timestamps}
+            for row in body.sessions + body.observations:
+                touched.update(observations.affected_dates(row.start, row.end))
+            # A late evening usage record also changes the following morning's sleep.
+            from datetime import timedelta
+            sleep_dates = {datetime.fromtimestamp(t,analytics.TZ).date() for t in [e.ts for e in body.events]+[s.end for s in body.sessions]}
+            touched.update((date+timedelta(days=1)).isoformat() for date in sleep_dates)
+            # Status watermarks can close an open foreground session; invalidate its day too.
+            for value in (json.loads(fresh['status']).get('usage_collected_until'), body.status.get('usage_collected_until')):
+                if value: touched.add(datetime.fromtimestamp(value, analytics.TZ).date().isoformat())
+            observations.dirty(c, touched)
             proof = c.execute("SELECT MAX(ts) FROM positions WHERE device=?", (d["id"],)).fetchone()[0]
             status = sync.merge_status(json.loads(fresh["status"]), body.status,
                                        location_proof=(proof or 0) if fresh["platform"] == "android" else None)
             c.execute("UPDATE devices SET received=?,status=? WHERE id=?", (now, json.dumps(status), d["id"]))
             c.execute("INSERT INTO batches(device,id,received,payload_hash) VALUES(?,?,?,?)", (d["id"], body.id, now, payload_hash))
-        return {"ok": True, "batch_id": body.id, "events": len(body.events), "positions": len(body.positions)}
+        tasks.add_task(behavior.materialize, [date for date in touched if date<=datetime.now(analytics.TZ).date().isoformat()])
+        return {"ok": True, "batch_id": body.id, "events": len(body.events), "positions": len(body.positions), 'observations': len(body.observations)}
 
 
     @app.post("/ingest/v1/owntracks")
-    def owntracks(body: dict, d=Depends(owntracks_device)):
+    def owntracks(body: dict, tasks: BackgroundTasks, d=Depends(owntracks_device)):
         if body.get("_type") != "location":
             return []
         try:
@@ -350,7 +375,7 @@ def create_app():
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, "OwnTracks 位置数据不完整或无效")
         ingest(Batch(id="ot:" + point.id, positions=[point], status={"location_collected_until": point.ts,
-               "location_state": "OwnTracks 定位"}), d)
+               "location_state": "OwnTracks 定位"}), tasks, d)
         return []
 
 
@@ -422,6 +447,94 @@ def create_app():
     def day(date: str, device_id: str | None = None, _=Depends(owner)):
         return report_data.build_day_report(date, device_id)
 
+    def checked_document(date):
+        try:
+            return behavior.document(date)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        except (OSError, RuntimeError):
+            raise HTTPException(503, '行为记录暂未生成，请稍后重试；采集数据已保留') from None
+
+    @app.get('/api/v1/behavior/day')
+    def behavior_day(date: str, _=Depends(owner)):
+        return checked_document(date)
+
+    @app.get('/api/v1/behavior/week')
+    def behavior_week(date: str, _=Depends(owner)):
+        try:
+            return behavior.weekly(date)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+
+    @app.get('/api/v1/ai/export')
+    def ai_export(date: str, format: Literal['json', 'jsonl']='json', _=Depends(owner)):
+        data = checked_document(date)
+        content = behavior.json_lines(data) if format == 'jsonl' else json.dumps(data, ensure_ascii=False, indent=2)
+        return Response(content, media_type='application/x-ndjson' if format == 'jsonl' else 'application/json',
+                        headers={'Content-Disposition': f'attachment; filename="selfview-ai-{date}.{format}"'})
+
+    class ActivityLabel(BaseModel):
+        date: str
+        start: float
+        end: float
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','unknown']
+        label: str = Field(default='', max_length=100)
+        device: str = Field(default='', max_length=80)
+
+    @app.get('/api/v1/behavior/labels')
+    def labels(date: str, _=Depends(owner)):
+        checked_document(date)
+        with db.connect() as c:
+            return [dict(r) for r in c.execute('SELECT * FROM activity_labels WHERE date=? ORDER BY start,created', (date,))]
+
+    @app.post('/api/v1/behavior/labels')
+    def label_activity(body: ActivityLabel, tasks: BackgroundTasks, _=Depends(owner)):
+        checked_document(body.date)
+        start, end = analytics.day_bounds(body.date)
+        if not start <= body.start < body.end <= min(end, time.time()):
+            raise HTTPException(422, '标注区间须在所选日期且已经发生')
+        key = secrets.token_hex(12)
+        with db.connect() as c:
+            if body.device and not c.execute('SELECT 1 FROM devices WHERE id=?',(body.device,)).fetchone():
+                raise HTTPException(422, '设备不存在')
+            c.execute('INSERT INTO activity_labels VALUES(?,?,?,?,?,?,?,?)',
+                      (key, body.date, body.start, body.end, body.purpose, body.label.strip(), time.time(),body.device))
+            observations.dirty(c, [body.date])
+        tasks.add_task(behavior.materialize, [body.date])
+        return {'id': key, 'ok': True}
+
+    @app.delete('/api/v1/behavior/labels/{key}')
+    def remove_activity_label(key: str, tasks: BackgroundTasks, _=Depends(owner)):
+        with db.connect() as c:
+            row = c.execute('SELECT date FROM activity_labels WHERE id=?', (key,)).fetchone()
+            if not row: raise HTTPException(404, '标注不存在')
+            c.execute('DELETE FROM activity_labels WHERE id=?', (key,))
+            observations.dirty(c, [row['date']])
+        tasks.add_task(behavior.materialize, [row['date']])
+        return {'ok': True}
+
+    class AppPurpose(BaseModel):
+        app: str = Field(min_length=1, max_length=200)
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','unknown']
+        label: str = Field(default='', max_length=100)
+
+    @app.get('/api/v1/behavior/app-rules')
+    def app_rules(_=Depends(owner)):
+        with db.connect() as c:
+            return {'purposes': behavior.PURPOSES, 'rules': [dict(r) for r in c.execute('SELECT * FROM app_purposes ORDER BY app')]}
+
+    @app.put('/api/v1/behavior/app-rules')
+    def set_app_rule(body: AppPurpose, _=Depends(owner)):
+        with db.connect() as c:
+            c.execute('INSERT OR REPLACE INTO app_purposes VALUES(?,?,?)', (body.app, body.purpose, body.label.strip()))
+        return {'ok': True}
+
+    @app.delete('/api/v1/behavior/app-rules/{app_name:path}')
+    def delete_app_rule(app_name: str, _=Depends(owner)):
+        with db.connect() as c:
+            c.execute('DELETE FROM app_purposes WHERE app=?', (app_name,))
+        return {'ok': True}
+
 
     class DormPolicy(BaseModel):
         lunch_start: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -475,7 +588,7 @@ def create_app():
 
     @app.get("/healthz")
     def health():
-        return {"ok": True, "version": "0.5.0"}
+        return {"ok": True, "version": "0.6.0"}
 
 
     @app.get("/downloads/{name}")

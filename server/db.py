@@ -62,6 +62,21 @@ def initialize():
           lat REAL NOT NULL, lon REAL NOT NULL, accuracy REAL NOT NULL,
           speed REAL, provider TEXT, PRIMARY KEY(device,id));
         CREATE INDEX IF NOT EXISTS positions_time ON positions(device,ts);
+        CREATE TABLE IF NOT EXISTS observations(
+          device TEXT NOT NULL REFERENCES devices(id),id TEXT NOT NULL,kind TEXT NOT NULL,
+          start REAL NOT NULL,end REAL NOT NULL,sampled_at REAL NOT NULL,app TEXT NOT NULL,label TEXT NOT NULL,payload TEXT NOT NULL,
+          PRIMARY KEY(device,id));
+        CREATE INDEX IF NOT EXISTS observations_time ON observations(device,start,end);
+        CREATE TABLE IF NOT EXISTS day_revisions(date TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS activity_labels(
+          id TEXT PRIMARY KEY,date TEXT NOT NULL,start REAL NOT NULL,end REAL NOT NULL,
+          purpose TEXT NOT NULL,label TEXT NOT NULL,created REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS activity_labels_time ON activity_labels(date,start,end);
+        CREATE TABLE IF NOT EXISTS app_purposes(app TEXT PRIMARY KEY,purpose TEXT NOT NULL,label TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ai_documents(
+          date TEXT PRIMARY KEY,revision INTEGER NOT NULL,policy_revision INTEGER NOT NULL,
+          generated_at REAL NOT NULL,payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ai_document_errors(date TEXT PRIMARY KEY,updated_at REAL NOT NULL,error TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS places(
           id TEXT PRIMARY KEY,name TEXT NOT NULL,lat REAL NOT NULL,lon REAL NOT NULL,
           radius REAL NOT NULL DEFAULT 150);
@@ -93,6 +108,20 @@ def initialize():
             c.execute("ALTER TABLE batches ADD COLUMN payload_hash TEXT")
         if "device_id" not in {r[1] for r in c.execute("PRAGMA table_info(pairing)")}:
             c.execute("ALTER TABLE pairing ADD COLUMN device_id TEXT REFERENCES devices(id)")
+        if 'device' not in {r[1] for r in c.execute('PRAGMA table_info(activity_labels)')}:
+            c.execute("ALTER TABLE activity_labels ADD COLUMN device TEXT NOT NULL DEFAULT ''")
+        # Cached AI journals include place/sleep/policy conclusions as well as telemetry.
+        for table in ('places', 'sleep_overrides', 'app_purposes'):
+            for operation in ('INSERT', 'UPDATE', 'DELETE'):
+                c.execute(f"CREATE TRIGGER IF NOT EXISTS ai_policy_{table}_{operation} AFTER {operation} ON {table} BEGIN "
+                          "INSERT INTO settings(key,value) VALUES('behavior_policy_revision','1') "
+                          "ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1; END")
+        for operation in ('INSERT', 'UPDATE', 'DELETE'):
+            ref = 'OLD' if operation == 'DELETE' else 'NEW'
+            c.execute(f"CREATE TRIGGER IF NOT EXISTS ai_dorm_policy_{operation} AFTER {operation} ON settings "
+                      f"WHEN {ref}.key='dorm_policy' BEGIN "
+                      "INSERT INTO settings(key,value) VALUES('behavior_policy_revision','1') "
+                      "ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1; END")
 
 
 def digest(text: str) -> str:

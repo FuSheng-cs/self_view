@@ -7,6 +7,11 @@ if (-not (Test-Path -LiteralPath $sourceScript)) { $sourceScript = Join-Path (Sp
 if ([IO.Path]::GetFullPath($sourceScript) -ne [IO.Path]::GetFullPath((Join-Path $selfViewDir 'windows.py'))) {
     Copy-Item -LiteralPath $sourceScript -Destination (Join-Path $selfViewDir 'windows.py') -Force
 }
+$metricsSource = Join-Path (Split-Path -Parent $sourceScript) 'windows_metrics.py'
+if (-not (Test-Path -LiteralPath $metricsSource)) { throw '缺少 windows_metrics.py，请完整解压新版安装包。' }
+if ([IO.Path]::GetFullPath($metricsSource) -ne [IO.Path]::GetFullPath((Join-Path $selfViewDir 'windows_metrics.py'))) {
+    Copy-Item -LiteralPath $metricsSource -Destination (Join-Path $selfViewDir 'windows_metrics.py') -Force
+}
 $pythonLauncher = Get-Command py -ErrorAction SilentlyContinue
 if ($pythonLauncher) {
     $consolePython = (& $pythonLauncher.Source -3 -c 'import sys; print(sys.executable)').Trim()

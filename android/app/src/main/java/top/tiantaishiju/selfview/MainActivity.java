@@ -18,7 +18,7 @@ public class MainActivity extends Activity {
     private final int INK=Color.rgb(24,50,71), MUTED=Color.rgb(97,117,136), BLUE=Color.rgb(39,100,161), GREEN=Color.rgb(23,134,121);
     private Store store;
     private LinearLayout content,connectionBox,permissionBox;
-    private TextView headline,explanation,connectionName,usageTime,locationTime,uploadTime,queue,errorText,usageState,locationState,backgroundState,notificationState,pairingError,workerState,locationDetail;
+    private TextView headline,explanation,connectionName,usageTime,locationTime,uploadTime,queue,errorText,usageState,locationState,backgroundState,notificationState,pairingError,workerState,locationDetail,networkDetail;
     private EditText server,code;
     private Button primary,syncButton,pairButton,connectionSettings;
     private ScrollView scroll;
@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
         LinearLayout sync=card();label(sync,"最近的记录",16,INK,true);
         usageTime=row(sync,"应用采集截至");locationTime=row(sync,"位置采样截至");uploadTime=row(sync,"上传确认时间");queue=row(sync,"本机待上传");
         workerState=row(sync,"最近后台任务");locationDetail=label(sync,"",12,MUTED,false);
+        networkDetail=label(sync,"应用流量等待系统历史记录",12,MUTED,false);
         syncButton=button(sync,"现在同步",false,v->sync());
         errorText=label(sync,"",12,Color.rgb(149,95,31),false);
 
@@ -71,7 +72,7 @@ public class MainActivity extends Activity {
         button(more,"查看电池优化设置",false,v->open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
         if("vivo".equalsIgnoreCase(Build.MANUFACTURER))label(more,"OriginOS：允许自启动和后台运行，可在最近任务中加锁。“允许后台高耗电”是系统的后台许可名称。",12,MUTED,false);
         button(more,"检查一次当前位置",false,v->{if(!store.paired()||!store.prefs.getBoolean("enabled",false)||!locationAllowed()){message("请先连接设备、授权定位并开始记录");return;}try{startForegroundService(new Intent(this,LocationService.class).setAction("sample"));message("正在请求新位置，GPS最多约30秒，随后恢复省电采样");}catch(Exception error){message("定位暂未启动，请检查系统定位和权限");}});
-        label(content,"仅记录应用标识、使用时段和位置样本。不会读取聊天内容、屏幕或键盘内容。位置精度不足时，网页只显示附近的估计停留。",12,MUTED,false);
+        label(content,"记录应用标识、使用时段、位置及系统应用流量字节。流量约15分钟补读一次，系统时间桶通常跨小时，不能判断具体内容。不会读取聊天、网络内容、屏幕或键盘内容。",12,MUTED,false);
         label(content,"Self View "+BuildConfig.VERSION_NAME+(BuildConfig.DEBUG?" · 独立测试版":""),11,MUTED,false);
         refresh();
     }
@@ -134,6 +135,8 @@ public class MainActivity extends Activity {
         boolean background=Build.VERSION.SDK_INT<29||checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)==PackageManager.PERMISSION_GRANTED;backgroundState.setText(background?"已允许 · 系统允许时可恢复后台定位":"查看系统权限 · 始终允许有助于被回收后恢复");backgroundState.setTextColor(background?GREEN:BLUE);
         notificationState.setText(notificationAllowed()?"已开启":"去开启 · 方便查看记录状态和暂停");notificationState.setTextColor(notificationAllowed()?GREEN:BLUE);
         usageTime.setText(when(store.prefs.getLong("usage_until",0)));locationTime.setText(when(store.prefs.getLong("location_until",0)));uploadTime.setText(when(store.prefs.getLong("uploaded",0)));queue.setText(store.count()+" 条");
+        String traffic=store.prefs.getString("network_collection_state","not_collected");
+        networkDetail.setText("应用流量 · "+("available".equals(traffic)?"已读取系统历史时间桶":"permission_denied".equals(traffic)?"使用情况权限不足，其他记录继续":"partial".equals(traffic)?"系统仅返回部分记录":"no_buckets".equals(traffic)?"系统暂未提供完整时间桶":"等待系统历史记录")+"\n最近补读："+when(store.prefs.getLong("network_collected_at",0)));
         workerState.setText(when(store.prefs.getLong("worker_at",0)));String detail=RecorderState.locationDescription(this,store.prefs);long sampled=store.prefs.getLong("location_until",0);if(sampled>0)detail+="\n最近位置距今约"+Math.max(0,(System.currentTimeMillis()-sampled)/60000)+"分钟";String source=store.prefs.getString("location_last_source","");if(!source.isEmpty())detail+=" · "+source;locationDetail.setText(detail);
         String error=store.prefs.getString("upload_error","");if(error.isEmpty())error=store.prefs.getString("usage_error","");if(error.isEmpty()&&store.prefs.getLong("uploaded",0)<lastWaitedUpload)error="暂未收到上传确认；联网后会自动重试，数据保留在本机。";errorText.setText(error);errorText.setVisibility(error.isEmpty()?View.GONE:View.VISIBLE);
         if(syncing&&(store.prefs.getLong("uploaded",0)>=syncStarted||System.currentTimeMillis()-syncStarted>30000)){boolean confirmed=store.prefs.getLong("uploaded",0)>=syncStarted;syncing=false;syncButton.setEnabled(true);syncButton.setText("现在同步");if(confirmed){lastWaitedUpload=0;message("服务器已确认收到数据");}else{lastWaitedUpload=syncStarted;errorText.setText("暂未收到上传确认；联网后会自动重试，数据保留在本机。");errorText.setVisibility(View.VISIBLE);}}

@@ -98,4 +98,12 @@ public class SyncReliabilityTest {
             assertEquals("android",b.getString("expected_platform"));assertFalse(b.has("expected_device_id"));return pairedResponse("new","android");
         });assertEquals("new",store.prefs.getString("device_id",""));
     }
+    @Test public void actualNetworkReaderHandlesSystemPermissionWithoutBlockingOtherRecords()throws Exception{
+        store.prefs.edit().putBoolean("enabled",true).commit();
+        NetworkCollector.collect(isolated);
+        String state=store.prefs.getString("network_collection_state","");
+        if(!UsageWorker.allowed(isolated))assertEquals("permission_denied",state);
+        else assertTrue("Unexpected system network state: "+state,java.util.Arrays.asList("available","partial","no_buckets").contains(state));
+        store.put("events",event("still-records"));assertTrue(store.count()>0);
+    }
 }

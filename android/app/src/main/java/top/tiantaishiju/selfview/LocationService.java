@@ -184,7 +184,8 @@ public class LocationService extends Service {
             }
             nativeRegistered=count>0;
             store.prefs.edit().putString("location_native_error",count>0?"":"没有可用的系统网络／被动定位源").apply();
-        }catch(Exception error){nativeRegistered=false;store.prefs.edit().putString("location_native_error","系统定位订阅未完成，将自动重试").apply();}
+        }catch(SecurityException error){nativeRegistered=false;store.prefs.edit().putString("location_native_error","定位权限已变化，等待授权恢复").apply();}
+        catch(Exception error){nativeRegistered=false;store.prefs.edit().putString("location_native_error","系统定位订阅未完成，将自动重试").apply();}
         store.prefs.edit().putString("location_backend",fused==null?"Android 系统定位":"GMS + Android 系统定位").apply();
         if(fused==null)return;
         final int generation=++subscriptionGeneration;
@@ -197,7 +198,8 @@ public class LocationService extends Service {
                         .setMinUpdateIntervalMillis(moving?30_000:120_000).setMaxUpdateDelayMillis(interval).build();
                     fused.requestLocationUpdates(req,callback,Looper.getMainLooper())
                         .addOnFailureListener(error->{if(!destroyed)store.prefs.edit().putString("location_gms_error","Google 定位订阅失败，系统定位继续").apply();});
-                }catch(Exception error){if(!destroyed)store.prefs.edit().putString("location_gms_error","Google 定位订阅失败，系统定位继续").apply();}
+                }catch(SecurityException error){if(!destroyed)store.prefs.edit().putString("location_gms_error","定位权限已变化，等待授权恢复").apply();}
+                catch(Exception error){if(!destroyed)store.prefs.edit().putString("location_gms_error","Google 定位订阅失败，系统定位继续").apply();}
             });
         }catch(Exception error){store.prefs.edit().putString("location_gms_error","Google 定位暂不可用，系统定位继续").apply();}
     }
@@ -207,7 +209,7 @@ public class LocationService extends Service {
         for(String name:new String[]{LocationManager.NETWORK_PROVIDER,LocationManager.GPS_PROVIDER})try{
             Location cached=platform.getLastKnownLocation(name);
             if(cached!=null&&System.currentTimeMillis()-cached.getTime()<=120_000)save(cached,"android-"+name+"-cached",false);
-        }catch(Exception ignored){}
+        }catch(SecurityException ignored){return;}catch(Exception ignored){}
         if(manual)startGps(true);
         if(fused==null||currentInFlight)return;
         currentInFlight=true;currentRequest=new CancellationTokenSource();final int generation=++currentGeneration;
@@ -221,7 +223,8 @@ public class LocationService extends Service {
                 else store.prefs.edit().putString("location_gms_error","Google 本次未返回新位置，系统采样与自动恢复继续").apply();
             }).addOnFailureListener(error->{if(generation!=currentGeneration)return;currentInFlight=false;if(!destroyed)store.prefs.edit().putString("location_gms_error","Google 本次定位失败，系统采样继续").apply();})
                 .addOnCanceledListener(()->{if(generation==currentGeneration)currentInFlight=false;});
-        }catch(Exception error){currentInFlight=false;store.prefs.edit().putString("location_gms_error","Google 当前定位未启动，系统采样继续").apply();}
+        }catch(SecurityException error){currentInFlight=false;store.prefs.edit().putString("location_gms_error","定位权限已变化，等待授权恢复").apply();}
+        catch(Exception error){currentInFlight=false;store.prefs.edit().putString("location_gms_error","Google 当前定位未启动，系统采样继续").apply();}
     }
     private void startGps(boolean manual){
         if(gpsActive||!allowed()||!providerOn()||!RecorderState.fine(this)||!enabledProvider(LocationManager.GPS_PROVIDER))return;
@@ -235,7 +238,8 @@ public class LocationService extends Service {
             gpsActive=true;long now=System.currentTimeMillis();
             store.prefs.edit().putLong("location_last_gps_at",now).putLong("location_gps_until",now+LocationPolicy.GPS_DURATION).apply();
             handler.removeCallbacks(gpsTimeout);handler.postDelayed(gpsTimeout,LocationPolicy.GPS_DURATION);
-        }catch(Exception error){store.prefs.edit().putString("location_native_error","本次短时 GPS 未启动，低功耗采样继续").apply();}
+        }catch(SecurityException error){store.prefs.edit().putString("location_native_error","精确定位权限已变化，等待授权恢复").apply();}
+        catch(Exception error){store.prefs.edit().putString("location_native_error","本次短时 GPS 未启动，低功耗采样继续").apply();}
     }
     private void stopGps(){
         if(handler!=null)handler.removeCallbacks(gpsTimeout);

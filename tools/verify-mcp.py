@@ -75,7 +75,7 @@ def main():
     label='Self View 验收连接（自动撤销） '+run
     report={};grant=None;access=None
     with httpx.Client(base_url=BASE,proxy=os.environ.get('HTTPS_PROXY'),trust_env=False,timeout=35,follow_redirects=False) as c:
-        r=c.get('/healthz');r.raise_for_status();report['version']=r.json()['version'];assert report['version']=='0.5.0'
+        r=c.get('/healthz');r.raise_for_status();report['version']=r.json()['version'];assert report['version']=='0.6.0'
         r=c.post('/mcp',headers={'Accept':'application/json, text/event-stream'},json={'jsonrpc':'2.0','id':1,'method':'tools/list'})
         assert r.status_code==401 and 'resource_metadata=' in r.headers.get('www-authenticate','')
         report['unauthenticated_blocked']=True

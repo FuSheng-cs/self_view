@@ -20,8 +20,12 @@ import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+try:
+    from .windows_metrics import Metrics
+except ImportError:
+    from windows_metrics import Metrics
 
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 
 LABELS = {"code.exe": "Visual Studio Code", "msedge.exe": "Microsoft Edge", "chrome.exe": "Google Chrome",
           "obsidian.exe": "Obsidian", "wechat.exe": "微信", "weixin.exe": "微信", "qq.exe": "QQ",
@@ -98,11 +102,17 @@ class Queue:
     def upload(self, config, status):
         """Freeze retry payloads. Do not delete a tail that changed while sending."""
         batch_id, payload = self.frozen_batch(status)
+        if payload.get('observations'):
+            capability = http_json(config['url']+'/ingest/v1/capabilities', {}, config['token'])
+            if capability.get('observation_schema') != 1:
+                raise RuntimeError('服务器需要先升级；行为证据仍保存在本机')
         response = http_json(config["url"] + "/ingest/v1/batch", payload, config["token"])
         if response.get("ok") is not True or response.get("batch_id") != batch_id:
             raise RuntimeError("服务器未确认本次批次")
+        if payload.get('observations') and response.get('observations') != len(payload['observations']):
+            raise RuntimeError('服务器未确认行为证据数量；保留本机队列')
         with self.c:
-            for row in payload["sessions"]:
+            for row in payload["sessions"] + payload.get('observations', []):
                 self.c.execute("DELETE FROM outbox WHERE id=? AND payload=?", (row["id"], json.dumps(row)))
             self.c.execute("DELETE FROM pending WHERE id=?", (batch_id,))
 
@@ -123,9 +133,12 @@ class Queue:
             observed = status.get("usage_collected_until", 0)
             remaining = self.c.execute("SELECT payload FROM outbox WHERE rowid>?", (rows[-1][0] if rows else 0,)).fetchall()
             status["usage_observed_until"] = observed
-            status["usage_collected_until"] = min([observed] + [json.loads(r[0])["start"] for r in remaining])
+            status["usage_collected_until"] = min([observed] + [json.loads(r[0])["start"] for r in remaining if 'kind' not in json.loads(r[0])])
             status["queue_size"] = len(remaining)
-            payload = {"id": str(uuid.uuid4()), "sessions": [json.loads(r[1]) for r in rows], "status": status}
+            decoded = [json.loads(r[1]) for r in rows]
+            payload = {"id": str(uuid.uuid4()), "sessions": [r for r in decoded if 'kind' not in r], "status": status}
+            evidence = [r for r in decoded if r.get('kind') == 'device_activity']
+            if evidence: payload['observations'] = evidence
             batch_id = payload["id"]
             self.c.execute("INSERT INTO pending VALUES(?,?)", (batch_id, json.dumps(payload)))
         return batch_id, payload
@@ -158,6 +171,7 @@ def pair_config(path, url, code):
 
 class Native:
     def __init__(self):
+        self.pid = 0
         self.user = ctypes.windll.user32
         self.kernel = ctypes.windll.kernel32
         self.user.GetForegroundWindow.restype = wintypes.HWND
@@ -168,6 +182,7 @@ class Native:
         self.kernel.GetTickCount64.restype = ctypes.c_ulonglong
 
     def sample(self):
+        self.pid = 0
         class LastInput(ctypes.Structure):
             _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
         info = LastInput(ctypes.sizeof(LastInput), 0)
@@ -178,6 +193,7 @@ class Native:
             return None, idle / 1000
         pid = wintypes.DWORD()
         self.user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        self.pid = pid.value
         handle = self.kernel.OpenProcess(0x1000, False, pid.value)
         if not handle:
             return None, idle / 1000
@@ -262,6 +278,10 @@ def run(config, directory, once=False, prefer_aw=True, *, stop=None, clock=time)
     except OSError:
         return
     queue, native = Queue(directory / "outbox.db"), Native()
+    try:
+        metrics = Metrics()
+    except (OSError, AttributeError):
+        metrics = None
     uploader=ThreadPoolExecutor(max_workers=1,thread_name_prefix="selfview-upload")
     inflight=None
     tail, active_tail, last_sample, last_flush, next_upload, retry = None, None, clock.time(), 0, 0, 30
@@ -285,6 +305,13 @@ def run(config, directory, once=False, prefer_aw=True, *, stop=None, clock=time)
             finish_upload()
             upload_due=inflight is None and now>=next_upload
             source = "Windows 原生采集"
+            current, idle = native.sample()
+            if metrics:
+                try:
+                    for observation in metrics.sample(now,current,idle,getattr(native,'pid',0)):
+                        queue.put(observation)
+                except (OSError, ValueError, AttributeError):
+                    metrics.status = 'unsupported'
             if prefer_aw and now - last_aw >= 300:
                 last_aw = now
                 try:
@@ -302,7 +329,6 @@ def run(config, directory, once=False, prefer_aw=True, *, stop=None, clock=time)
                     if s:queue.put(s)
                 tail=active_tail=None
             else:
-                current, idle = native.sample()
                 # A suspend gap cannot extend the last window through the night.
                 if now - last_sample > 20:
                     for s in (tail,active_tail):
@@ -337,6 +363,7 @@ def run(config, directory, once=False, prefer_aw=True, *, stop=None, clock=time)
             if upload_due:
                 observed=max((s["end"] for s in sessions if s.get("metric")=="foreground"),default=now) if aw_ok else now
                 status = {"status_sampled_at": now, "usage_collected_until": observed, "queue_size": queue.count(), "collector": source, "error": "", "app_version": VERSION}
+                status['network_collection_state'] = metrics.status if metrics else 'unsupported'
                 inflight=uploader.submit(upload_in_background,config,directory,status)
             if once:
                 finish_upload(wait=True)
@@ -344,6 +371,9 @@ def run(config, directory, once=False, prefer_aw=True, *, stop=None, clock=time)
             last_sample = now
             clock.sleep(5)
     finally:
+        if metrics:
+            final = metrics.flush()
+            if final: queue.put(final)
         for s in (tail,active_tail):
             if s:queue.put(s)
         uploader.shutdown(wait=True)

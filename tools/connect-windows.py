@@ -29,4 +29,5 @@ if not config.exists():
         data["url"]=url
         config.write_text(json.dumps(data,ensure_ascii=False),encoding="utf-8")
 shutil.copy2(ROOT/"collectors/windows.py",directory/"windows.py")
+shutil.copy2(ROOT/"collectors/windows_metrics.py",directory/"windows_metrics.py")
 print("Windows 设备已配对；凭据已使用当前用户 DPAPI 加密。")

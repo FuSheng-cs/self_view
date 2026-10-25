@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-from . import analytics, db, report_data
+from . import analytics, db, report_data, behavior
 
 NOTES = [
     "手机时长按 Android 前台时段并集计算；电脑单独统计，不计入手机总量。",
@@ -78,6 +78,7 @@ def devices(rows):
                      "background_restricted": s.get("background_restricted"),
                      "last_worker_at": stamp(s.get("last_worker_at")),
                      "last_sync_reason": s.get("last_worker_reason")})
+        safe[-1].update(network_collection_state=s.get('network_collection_state'),network_collected_at=stamp(s.get('network_collected_at')))
     return safe
 
 
@@ -135,7 +136,9 @@ def daily(date="", top_apps=20, include_locations=True):
     if not 1 <= top_apps <= 50:
         raise ValueError("top_apps 必须在1至50之间")
     with snapshot() as c:
-        return summarize_day(report_data.build_day_report(day.isoformat(), connection=c), top_apps, include_locations)
+        result = summarize_day(report_data.build_day_report(day.isoformat(), connection=c), top_apps, include_locations)
+        result['behavior'] = behavior.compact(behavior.build(day.isoformat(), c), include_locations)
+        return result
 
 
 def weekly(date_in_week="", top_apps=20, include_locations=True):
@@ -149,6 +152,8 @@ def weekly(date_in_week="", top_apps=20, include_locations=True):
         raw = [report_data.build_day_report((first + timedelta(days=i)).isoformat(), connection=c)
                for i in range((through - first).days + 1)]
         reports = [summarize_day(d, top_apps, include_locations) for d in raw]
+        for item in reports:
+            item['behavior'] = behavior.compact(behavior.build(item['date'], c), include_locations)
     def total_apps(computer=False):
         totals = {}
         for d in raw:
@@ -195,6 +200,8 @@ def weekly(date_in_week="", top_apps=20, include_locations=True):
                         "dorm_limit": d["dorm_limit"],
                         "computer_foreground_seconds": d["computer"]["foreground_seconds"],
                         "computer_active_seconds": d["computer"]["active_seconds"], "data_quality": d["data_quality"],
+                        'behavior': {**d['behavior'],'episodes':sorted(sorted(d['behavior']['episodes'],key=lambda e:(e['purpose_source']=='user_confirmed',e['seconds']),reverse=True)[:24],key=lambda e:(e['start'],e['device'])),
+                                     'episodes_truncated':d['behavior']['episodes_truncated'] or len(d['behavior']['episodes'])>24},
                         **({"locations": d["locations"]} if include_locations else {})} for d in reports],
               "device_status": reports[-1]["device_status"], "notes": NOTES, "generated_at": stamp(time.time())}
     if include_locations:
