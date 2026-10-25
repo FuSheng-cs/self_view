@@ -1,0 +1,21 @@
+[Unit]
+Description=Self View private personal journal
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/selfview/current
+Environment=SELFVIEW_DB=%h/selfview/data/selfview.db
+Environment=SELFVIEW_URL=https://selfview.tiantaishiju.top
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-%h/selfview/secrets/amap.env
+ExecStart=%h/selfview/.venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 47865 --no-access-log --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=on-failure
+RestartSec=4
+UMask=0077
+NoNewPrivileges=true
+MemoryMax=350M
+CPUQuota=60%
+
+[Install]
+WantedBy=default.target

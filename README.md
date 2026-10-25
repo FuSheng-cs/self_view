@@ -1,0 +1,110 @@
+# Self View
+
+私人应用使用和位置记录。网站：[selfview.tiantaishiju.top](https://selfview.tiantaishiju.top/)，真实数据需登录。
+
+**本地候选0.5.0尚未部署**：已完成地点分段、局部置信度、时间窗口与寝室参考上界，140项Python测试及本地页面验证通过。用户要求先完成本地工作，服务器同步和真实周回放待后续执行，见[本地迭代说明](定位识别本地迭代-0.5.0.md)。
+
+**先看 [项目状态](项目状态.md)**：网站／服务端 **0.4.5已发布**，新增[寝室白天停留限额](寝室停留限额.md)，每天2小时，排除22:00–08:00及可设置的午休（默认12:00–14:00）。保留[修改起床时间](睡眠估算说明.md)。Android下载包与X100上次核实的实际安装均为 **0.3.4 / code8**，Windows上次核实为 **0.3.2**；本轮不需要更新采集端。此前完整审查见 [全项目审查与优化](全项目审查与优化.md)，定位短时实测见 [定位连续性迭代](定位连续性迭代.md)，均不代表全天验收。
+
+## 文档入口
+
+| 文档 | 用途 |
+| --- | --- |
+| [项目状态](项目状态.md) | 当前版本与已知边界，唯一状态入口 |
+| [全项目审查与优化](全项目审查与优化.md) | 0.4.2全模块审查、MCP账号接入、备份和回退 |
+| [方案设计](方案设计.md) | 实际架构、统计口径、同步与恢复约束 |
+| [验收记录](验收记录.md) | 当前与历史测试索引 |
+| [稳定性审查与验收](稳定性审查与验收.md) | 本轮代码问题、修复和故障实测 |
+| [定位连续性迭代](定位连续性迭代.md) | 0.3.2–0.3.3采样缺口修复、重试机制与实机边界 |
+| [高德地图接入](高德地图接入.md) | 已有 Key 的维护、代理与坐标约定 |
+| [ChatGPT 接入](ChatGPT接入.md) | 日报／周报 MCP、OAuth 授权与撤销、正式接口验证 |
+| [睡眠估算说明](睡眠估算说明.md) | 夜间手机间隔、跨午夜规则、首页和MCP、缺失与估算边界 |
+| [寝室停留限额](寝室停留限额.md) | 每日2小时、夜间及午休免计、规则设置、模糊定位及超限提示 |
+| [V2 迭代说明](V2迭代说明.md)／[V2 验收](V2验收记录.md) | 0.2.0 界面迭代的历史快照 |
+
+## 日常使用
+
+网页有“今天、应用、行迹、设备”四个入口。手机总时长仅统计 Android 前台使用；[电脑记录](https://selfview.tiantaishiju.top/?view=computer)独立展示，避免将无人值守的任务算作本人使用。
+
+“今天／这一天”页还显示预估睡眠：夜间最后一次手机使用结束至早上首次使用的间隔，归到早上日期。默认早上04:00–12:00，支持跨午夜；缺失显示原因，不当作0小时。这里只估算手机使用间隔，不测量实际入睡和睡眠质量，详见[计算规则](睡眠估算说明.md)。
+
+ChatGPT 可通过 `https://selfview.tiantaishiju.top/mcp` 查询日报、周报和同步状态，使用 OAuth 只读授权。添加服务器和授权步骤见[网站说明](https://selfview.tiantaishiju.top/mcp-info)，网站“设备”页可复制地址、查看授权并撤销。
+
+行迹来自实际位置样本，停留按采样支持估计。定位较模糊、过旧或长时间缺样本时会给出说明，不补造路线。常去地点可编辑、隐藏和恢复；隐藏不删除原始记录。
+
+Android 客户端完成一次配对、权限授权并开始记录后，应用采集与常规同步约15分钟；有新位置积压时目标约5分钟批量上传，上传前补读应用事件。X100 0.3.4已验证覆盖更新后自行恢复，以及静止约5分钟的下一轮自然采样／上传；短时结果不能替代全天定位连续性。WorkManager 会受系统省电、网络与后台限制影响，不承诺精确到某一分钟执行。“最近收到数据”“应用采集截至”和“已收到的位置样本”分别表示不同的进度。
+
+用户主动暂停与系统强行停止不同。主动暂停应停止新采集，已有待传数据保留；系统“强行停止”后通常需要重新打开应用，不能承诺绕过系统限制自行唤醒。
+
+## 客户端
+
+- [Android 安装包](https://selfview.tiantaishiju.top/downloads/selfview-android.apk)：更新优先覆盖安装，保留原签名、配对和本地队列；不要先卸载。USB 安装被拒绝时由本人确认安装，不关闭系统安全检查。
+- [Windows 客户端](https://selfview.tiantaishiju.top/downloads/selfview-windows.zip)：需要 Python 3.11+，运行包内 `Install-Windows.ps1`。任务计划程序登录启动、异常恢复并每 5 分钟检查运行，已有实例运行时忽略重复启动。凭据用当前用户 DPAPI 加密。
+
+OriginOS 中检查 Self View 的自启动、后台活动和电池优化设置。位置与通知授权会在系统中变化，客户端必须重新检查；撤回授权后只停止对应能力。全天存活和额外耗电需要真实日常使用验证。
+
+客户端仅采集应用标识、使用事件和位置点，不读取聊天内容、屏幕、键盘内容或通讯录。Android 使用 Keystore 保存设备凭据，离线数据进入本地队列。
+
+## 实际代码结构
+
+```text
+android/       Java 原生 Android 客户端
+collectors/    Windows 采集器
+server/        FastAPI、SQLite 和统计
+web/           原生网页、高德嵌入页
+tests/         服务端与同步逻辑测试
+tools/         构建分发、部署和设备检查
+.local/        本机密钥、测试库、临时证据；不提交、不部署
+dist/          分发 APK、Windows ZIP、校验和
+```
+
+0.3.2定位采用 GMS 平衡功耗与系统网络／被动定位，静止目标约5分钟、移动约1分钟，不额外批处理。按真实样本时间检查停滞，必要时启用最长30秒、有冷却间隔的 GPS 恢复。定位服务每分钟检查，不持有常驻唤醒锁；实际回调、检查与同步仍可能被系统推迟。短时成功与配置选择不能替代全天耗电测量。
+
+## 连接异常时恢复
+
+手机提示凭据失效时，先暂停记录，在网站原设备的“设备管理 → 为原设备重新配对”生成修复码，再在客户端连接设置中输入。离线队列保留，不能改用新设备码或直接换服务器归属。
+
+Windows 在任务计划程序中停止 `SelfView Collector` 后，用原设备修复码重新运行安装脚本：`./Install-Windows.ps1 -InstallDirectory '原安装目录的绝对路径' -PairCode '一次性修复码'`。存在积压时，客户端会校验原服务器及设备身份；配对未成功不会覆盖原配置。
+
+本机 Windows 运行目录已迁移到 `.local/windows-runtime/`，原 `%LOCALAPPDATA%/SelfView` 保留作恢复副本；实际路径以任务计划程序参数为准。若另选目录，可用 `-InstallDirectory '绝对路径'`；新目录应先安全迁移原配置和 SQLite 队列，避免建立重复设备。
+
+## 本地开发
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.lock pytest
+$env:SELFVIEW_DB='D:\IT\program\self_view\.local\dev.db'
+.venv/Scripts/python.exe -m server.manage init --output .local/dev-password.txt
+.venv/Scripts/python.exe -m uvicorn server.app:app --host 127.0.0.1 --port 47867
+.venv/Scripts/python.exe -m pytest -q
+```
+
+开发／故障测试使用独立数据库和测试设备；不把测试位置写入生产库。现有密码文件不会由 `init` 覆盖。
+
+Android 构建需要 JDK17+、SDK36 和项目 Gradle Wrapper：
+
+```powershell
+android/gradlew.bat -p android assembleDebug assembleRelease lintVitalRelease
+```
+
+签名配置在被忽略的 `android/signing.properties`；保留原签名才能覆盖更新。Debug 包名附加 `.debug`，仅测试包允许限定的本地回环 HTTP；正式包使用 HTTPS。
+
+## 部署和维护
+
+```powershell
+.venv/Scripts/python.exe tools/package.py
+.venv/Scripts/python.exe tools/deploy.py --host tiantai-new
+```
+
+部署使用独立 release，保留服务器数据库和凭据。Nginx 只维护 Self View 自己的站点。生产服务仅监听 `127.0.0.1:47865`，外部通过 HTTPS 访问。
+
+```bash
+systemctl --user status selfview.service
+journalctl --user -u selfview.service -n 50 --no-pager
+cd ~/selfview/current
+SELFVIEW_DB=~/selfview/data/selfview.db ../.venv/bin/python -m server.manage backup --output ~/selfview/data/backup.db
+```
+
+运行中的 SQLite 必须用备份接口备份，不直接复制单个数据库文件。当前部署前会自动备份，日常由 `selfview-backup.timer` 在北京时间约04:30–04:40执行，使用 `tools/backup.py` 校验完整性并保留最近14份工具生成的备份；手动备份不参与轮换。备份目录为 `~/selfview/backups/`，尚无异地副本，详见 [全项目审查与优化](全项目审查与优化.md)。
+
+访问密码的本机副本在 `.local/owner-password.txt`，服务器副本在 `~/selfview/secrets/owner-password.txt`。不要打印、提交或分享这些文件。登录使用 30 天 HttpOnly Cookie；重设密码可用 `server.manage password --password-stdin --keep-sessions` 保留已有会话。高德安全密钥留在服务器受限文件中，不写入网页。
