@@ -539,7 +539,7 @@ def create_app():
         date: str
         start: float
         end: float
-        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','games','daily','unknown']
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','learning','leisure','games','daily','unknown']
         label: str = Field(default='', max_length=100)
         device: str = Field(default='', max_length=80)
 
@@ -577,7 +577,7 @@ def create_app():
 
     class AppPurpose(BaseModel):
         app: str = Field(min_length=1, max_length=200)
-        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','games','daily','unknown']
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','learning','leisure','games','daily','unknown']
         label: str = Field(default='', max_length=100)
 
     @app.get('/api/v1/behavior/app-rules')

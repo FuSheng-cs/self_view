@@ -12,6 +12,7 @@ assert.equal(overview.includes('id="activity-timeline"'),false,'phone activity s
 assert.match(apps,/id="hourly-chart"/,'applications should contain hourly distribution');
 assert.match(apps,/id="activity-timeline"/,'applications should contain phone activity');
 assert.match(html,/class="life-context"/,'overview should retain life context');
+assert.ok(html.indexOf('class="life-context"')<html.indexOf('id="common-places-panel"'),'life context should precede common places on overview');
 
 const app=fs.readFileSync('web/app.js','utf8');
 const behavior=fs.readFileSync('web/behavior.js','utf8');

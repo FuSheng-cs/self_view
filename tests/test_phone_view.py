@@ -82,4 +82,6 @@ def test_named_place_totals_union_overlapping_phones_and_do_not_assign_ambiguous
 def test_games_and_daily_services_are_classified_without_manual_rules():
     assert behavior.purpose('com.tencent.tmgp.sgame',{},'王者荣耀')[0]=='games'
     assert behavior.purpose('com.eg.android.AlipayGphone',{},'支付宝')[0]=='daily'
+    assert behavior.purpose('cn.xuexi.portal',{},'学习通课程')[0]=='learning'
+    assert behavior.purpose('notion.app',{},'Notion')[0]=='learning'
     assert behavior.purpose('opaque.app',{},'陌生应用')[0]=='unknown'

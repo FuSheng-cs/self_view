@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const purposes={development:'开发工具',reading:'阅读／学习',video:'视频',audio:'音频',communication:'沟通',browsing:'浏览器使用',work:'工作／学习',leisure:'休闲',games:'游戏',daily:'生活服务',unknown:'其他应用'};
+  const purposes={development:'开发工具',reading:'阅读／学习',video:'视频',audio:'音频',communication:'沟通',browsing:'浏览器使用',work:'工作／学习',learning:'学习',leisure:'休闲',games:'游戏',daily:'生活服务',unknown:'其他应用'};
   let insightDate='',insightRequest=0,insightLoading=false;
   const options=()=>Object.entries(purposes).map(([key,name])=>`<option value="${key}">${name}</option>`).join('');
   const bytes=n=>n===null||n===undefined?'未采集':n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:n<1073741824?`${(n/1048576).toFixed(1)} MB`:`${(n/1073741824).toFixed(2)} GB`;

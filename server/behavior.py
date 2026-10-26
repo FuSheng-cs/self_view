@@ -16,10 +16,10 @@ from . import analytics, db, report_data
 from .location_model import VERSION as LOCATION_VERSION
 from .space import Space
 
-VERSION = 'behavior-v2.1'
+VERSION = 'behavior-v2.2'
 PURPOSES = {'development': '开发工具', 'reading': '阅读／学习', 'video': '视频',
             'audio': '音频', 'communication': '沟通', 'browsing': '浏览器使用',
-            'work': '工作／学习', 'leisure': '休闲', 'games':'游戏', 'daily':'生活服务', 'unknown': '待判断'}
+            'work': '工作／学习', 'learning': '学习', 'leisure': '休闲', 'games':'游戏', 'daily':'生活服务', 'unknown': '待判断'}
 STATES = {'phone_use': '手机前台使用', 'interactive': '电脑交互', 'passive_possible': '可能在阅读或观看',
           'background_work': '后台运行', 'locked': '电脑已锁屏', 'phone_locked':'手机息屏／锁屏',
           'idle':'电脑空闲', 'unknown': '证据不足'}
@@ -46,6 +46,7 @@ def purpose(app, rules, label=''):
     groups = [('games', ('王者荣耀','和平精英','原神','崩坏','minecraft','游戏','tmgp.sgame','tmgp.pubgmhd')),
               ('daily', ('支付宝','淘宝','京东','美团','饿了么','高德','百度地图','滴滴','alipay','taobao','meituan','autonavi','campus.card','校园卡')),
               ('development', ('code.exe', 'codex', 'idea', 'pycharm', 'studio64', 'windowsterminal', 'powershell', 'devenv')),
+              ('learning', ('学习通','超星','慕课','mooc','中国大学mooc','学堂在线','腾讯课堂','网易公开课','课程','课表','教务','知网','论文','anki','quizlet','coursera','edx','khan','jupyter','study','学习','作业','notion','obsidian')),
               ('reading', ('obsidian', 'acrobat', 'readera', 'weread', 'kindle','微信读书','阅读','读书','电子书','笔记')),
               ('video', ('bilibili', 'danmaku.bili', 'douyin', 'tiktok', 'vlc', 'iqiyi', 'youku','youtube','哔哩哔哩','抖音','快手','视频','播放器')),
               ('audio', ('music', 'spotify', 'podcast','音乐','播客')),
