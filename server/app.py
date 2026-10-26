@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel as PydanticModel, ConfigDict, Field
 
-from . import analytics, db, dorm_limit, sync, report_data, sleep_edits, observations, behavior
+from . import analytics, db, dorm_limit, sync, report_data, sleep_edits, observations, behavior, phone_view
 from .observations import Observation
 from .space import Space, VERSION
 
@@ -495,11 +495,19 @@ def create_app():
         try:
             with db.connect() as c:
                 c.execute('BEGIN')
-                data=report_data.build_day_report(date,connection=c)
-                document=behavior.build(date,c,report=data)
+                data=phone_view.day(date,c)
         except ValueError as error:
             raise HTTPException(422,str(error)) from None
-        return {**data,'behavior':document,'experience':document['experience']}
+        return data
+
+    @app.get('/api/v1/experience/week')
+    def phone_week(date:str,_=Depends(owner)):
+        try:
+            with db.connect() as c:
+                c.execute('BEGIN')
+                return phone_view.week(date,c)
+        except ValueError as error:
+            raise HTTPException(422,str(error)) from None
 
     def checked_document(date):
         try:
@@ -531,7 +539,7 @@ def create_app():
         date: str
         start: float
         end: float
-        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','unknown']
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','games','daily','unknown']
         label: str = Field(default='', max_length=100)
         device: str = Field(default='', max_length=80)
 
@@ -569,7 +577,7 @@ def create_app():
 
     class AppPurpose(BaseModel):
         app: str = Field(min_length=1, max_length=200)
-        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','unknown']
+        purpose: Literal['development','reading','video','audio','communication','browsing','work','leisure','games','daily','unknown']
         label: str = Field(default='', max_length=100)
 
     @app.get('/api/v1/behavior/app-rules')
@@ -626,8 +634,13 @@ def create_app():
 
 
     @app.get("/api/v1/export")
-    def export(date: str, _=Depends(owner)):
-        data = day(date, None, True)
+    def export(date: str, scope:Literal['all','phone']='all',_=Depends(owner)):
+        if scope == 'phone':
+            with db.connect() as c:
+                c.execute('BEGIN')
+                data = phone_view.day(date, c)
+        else:
+            data = day(date, None, True)
         return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="selfview-{date}.json"'})
 
 
@@ -637,8 +650,13 @@ def create_app():
         try:
             from . import experience
             data=make_demo(date)
+            for i,stay in enumerate(data['stays']):
+                stay.setdefault('device','phone')
+                if not stay.get('place_id'):
+                    stay['place_id']='demo-place-'+str(i)
+                    data['places'].append(dict(id=stay['place_id'],name=stay['name'],lat=stay['lat'],lon=stay['lon'],radius=60))
             document,reading=experience.preview(data)
-            return {**data,'behavior':document,'experience':reading}
+            return phone_view.project(data,document)
         except ValueError:
             raise HTTPException(422, "日期格式应为 YYYY-MM-DD")
 

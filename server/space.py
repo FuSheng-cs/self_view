@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from . import db
 
-VERSION = '0.8.0'
+VERSION = '0.8.1'
 
 
 @dataclass(frozen=True)

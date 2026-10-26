@@ -7,7 +7,7 @@ from . import analytics, db, dorm_limit, sleep
 from .location_model import VERSION as LOCATION_ALGORITHM, place_diagnostics
 
 
-def build_day_report(date: str, device_id: str | None = None, connection=None):
+def build_day_report(date: str, device_id: str | None = None, connection=None, platform=None):
     try:
         start, end = analytics.day_bounds(date)
     except ValueError:
@@ -16,7 +16,7 @@ def build_day_report(date: str, device_id: str | None = None, connection=None):
     with (nullcontext(connection) if connection is not None else db.connect()) as c:
         if connection is None:
             c.execute("BEGIN")
-        devs = [dict(r) for r in c.execute("SELECT id,name,platform,status,received,revoked FROM devices")]
+        devs = [dict(r) for r in c.execute("SELECT id,name,platform,status,received,revoked FROM devices") if platform is None or r['platform']==platform]
         ps = [dict(r) for r in c.execute("SELECT * FROM places WHERE archived=0")]
         dorm_policy = dorm_limit.load_policy(c)
         correction = c.execute("SELECT * FROM sleep_overrides WHERE date=?", (date,)).fetchone() if device_id is None else None

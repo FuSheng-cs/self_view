@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const purposes={development:'开发工具',reading:'阅读／学习',video:'视频',audio:'音频',communication:'沟通',browsing:'浏览器使用',work:'工作／学习',leisure:'休闲',unknown:'待判断'};
+  const purposes={development:'开发工具',reading:'阅读／学习',video:'视频',audio:'音频',communication:'沟通',browsing:'浏览器使用',work:'工作／学习',leisure:'休闲',games:'游戏',daily:'生活服务',unknown:'其他应用'};
   let insightDate='',insightRequest=0,insightLoading=false;
   const options=()=>Object.entries(purposes).map(([key,name])=>`<option value="${key}">${name}</option>`).join('');
   const bytes=n=>n===null||n===undefined?'未采集':n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:n<1073741824?`${(n/1048576).toFixed(1)} MB`:`${(n/1073741824).toFixed(2)} GB`;
@@ -8,8 +8,8 @@
     const doc=state.behavior;
     if(!doc){$('network-evidence').innerHTML=empty('尚无网络证据',state.behaviorError||'请先连接新版采集端。应用和位置记录不受影响。');return;}
     const groups=new Map();
-    for(const n of doc.network_windows){const key=`${n.device}:${n.network_scope}:${n.app||'unknown'}:${n.network_type}`;if(!groups.has(key))groups.set(key,{...n,count:0,rx:0,tx:0,hasBytes:false,coarse:n.network_scope==='uid',cross:0});const g=groups.get(key);g.count++;g.cross+=!n.fully_within_day;if(n.fully_within_day&&n.status==='available'&&n.rx_bytes!==null&&n.tx_bytes!==null){g.rx+=n.rx_bytes;g.tx+=n.tx_bytes;g.hasBytes=true;}g.start=Math.min(g.start,n.start);g.end=Math.max(g.end,n.end);}
-    $('network-evidence').innerHTML=groups.size?`<div class="network-rows">${[...groups.values()].sort((a,b)=>(b.rx+b.tx)-(a.rx+a.tx)).slice(0,25).map(g=>`<div><div><strong>${esc(g.network_scope==='device'?'电脑整机物理网卡':g.label||g.app||'共享或暂未识别的应用')}</strong><p>${g.network_type==='mobile'?'移动网络':g.network_type==='wifi'?'Wi-Fi':'物理网络'} · ${g.count}个${g.coarse?'系统汇总时段':'采样窗口'}${g.cross?' · 跨日部分未分摊':''}</p></div><div><span>↓ ${bytes(g.hasBytes?g.rx:null)}</span><span>↑ ${bytes(g.hasBytes?g.tx:null)}</span></div></div>`).join('')}</div><p class="fine-print">仅累计完全落在当天的有效窗口，不代表全天总流量。手机汇总时段可能跨小时；电脑流量不能归给前台应用。这里只展示前25组，完整记录可下载。</p>`:empty('这一天还没有网络证据','旧记录不含流量；更新采集端后逐步出现，不会把缺失补成0。');
+    for(const n of doc.network_windows.filter(n=>n.network_scope!=='device')){const key=`${n.device}:${n.network_scope}:${n.app||'unknown'}:${n.network_type}`;if(!groups.has(key))groups.set(key,{...n,count:0,rx:0,tx:0,hasBytes:false,coarse:n.network_scope==='uid',cross:0});const g=groups.get(key);g.count++;g.cross+=!n.fully_within_day;if(n.fully_within_day&&n.status==='available'&&n.rx_bytes!==null&&n.tx_bytes!==null){g.rx+=n.rx_bytes;g.tx+=n.tx_bytes;g.hasBytes=true;}g.start=Math.min(g.start,n.start);g.end=Math.max(g.end,n.end);}
+    $('network-evidence').innerHTML=groups.size?`<div class="network-rows">${[...groups.values()].sort((a,b)=>(b.rx+b.tx)-(a.rx+a.tx)).slice(0,25).map(g=>`<div><div><strong>${esc(g.label||g.app||'共享或暂未识别的应用')}</strong><p>${g.network_type==='mobile'?'移动网络':g.network_type==='wifi'?'Wi-Fi':'物理网络'} · ${g.count}个${g.coarse?'系统汇总时段':'采样窗口'}${g.cross?' · 跨日部分未分摊':''}</p></div><div><span>↓ ${bytes(g.hasBytes?g.rx:null)}</span><span>↑ ${bytes(g.hasBytes?g.tx:null)}</span></div></div>`).join('')}</div><p class="fine-print">仅累计完全落在当天的有效窗口，不代表全天总流量。手机汇总时段可能跨小时。这里只展示前25组，完整记录可下载。</p>`:empty('这一天还没有网络证据','旧记录不含流量；更新采集端后逐步出现，不会把缺失补成0。');
   }
   async function insights(force=false){
     if(state.demo){$('weekly-behavior').innerHTML=empty('演示不生成行为洞察','回到自己的记录后可以查看。');return;}
@@ -17,11 +17,11 @@
     const request=++insightRequest;insightLoading=date;
     $('weekly-behavior').textContent='正在整理本周有依据的规律…';
     try{
-      const [week,ruleSet,labels]=await Promise.all([api(`/api/v1/behavior/week?date=${date}`),api('/api/v1/behavior/app-rules'),api(`/api/v1/behavior/labels?date=${date}`)]);
+      const week=await api(`/api/v1/experience/week?date=${date}`),ruleSet={rules:state.data.phone?.rules||[]},labels=state.data.phone?.annotations||[];
       if(request!==insightRequest||state.data.date!==date)return;
       insightDate=date;
-      $('weekly-behavior').innerHTML=`<div class="section-heading"><div><h2>本周可观察的规律</h2><p>${week.week_start} 至 ${week.through} · ${week.days_with_use_evidence.length}天有使用证据</p></div></div>${week.hourly_patterns.length?`<ol class="pattern-list">${week.hourly_patterns.slice(0,6).map(p=>`<li><span>${String(p.hour).padStart(2,'0')}:00–${String(p.hour+1).padStart(2,'0')}:00</span><strong>${esc(p.purpose==='unknown'?'其他应用使用':p.purpose_label)}</strong><span>累计 ${timeLabel(p.seconds)}</span></li>`).join('')}</ol><p class="fine-print">列出有使用依据的常见时段，类别仅作为应用线索；同一类别的同时段已合并；不同类别仍可能重叠。这是记录规律，不是专注度或效率评分。</p>`:empty('还不足以形成规律','先积累有记录支持的活动，缺失日期不按0计入。')}`;
-      const apps=new Map();for(const d of [state.data,state.data.computer])for(const a of d?.apps||[])apps.set(a.app,a.label);
+      $('weekly-behavior').innerHTML=`<div class="section-heading"><div><h2>本周手机与地点</h2><p>${week.week_start} 至 ${week.through} · ${week.days_with_records}天有手机记录</p></div></div><div class="phone-week-totals"><div><span>手机使用累计</span><strong>${week.days_with_records?timeLabel(week.phone_seconds):'—'}</strong></div><div><span>有记录日期日均</span><strong>${week.daily_average_seconds===null?'—':timeLabel(week.daily_average_seconds)}</strong></div></div><div class="week-days">${week.days.map(d=>`<div><time>${d.date.slice(5)}</time><strong>${d.phone_seconds===null?'—':timeLabel(d.phone_seconds)}</strong></div>`).join('')}</div><h3 class="subheading">应用分类</h3><div class="category-list week-categories">${SelfViewDiary.categoryRows(week.categories,week.phone_seconds,false)}</div><h3 class="subheading">常去地点累计停留</h3><div class="common-place-list">${SelfViewDiary.placeRows(week.common_places)}</div><p class="fine-print">分类可能重叠；缺失日期不按0计算日均，地点缺口不推算为停留。</p>`;
+      const apps=new Map();for(const d of [state.data])for(const a of d?.apps||[])apps.set(a.app,a.label);
       for(const r of ruleSet.rules)apps.set(r.app,r.label||r.app);
       $('purpose-app').innerHTML=[...apps].map(([id,name])=>`<option value="${esc(id)}">${esc(name)}</option>`).join('')||'<option value="">暂无应用记录</option>';
       $('purpose-category').innerHTML=options();
@@ -36,14 +36,14 @@
     if(view==='overview'){if(typeof SelfViewDiary!=='undefined')SelfViewDiary.render();}
     if(view==='insights'){
       renderNetwork();insights();
-      for(const format of ['json','jsonl']){$('ai-'+format).href=appUrl(`/api/v1/ai/export?date=${encodeURIComponent(state.data.date)}&format=${format}`);$('ai-'+format).hidden=state.demo;}
+      for(const format of ['json','jsonl']){const link=$('ai-'+format);if(link){link.href=appUrl(`/api/v1/ai/export?date=${encodeURIComponent(state.data.date)}&format=${format}`);link.hidden=state.demo;}}
       $('app-purpose-form').hidden=state.demo;
     }
   }
   function openEditor(row){
     if(state.demo||!state.behavior)return;
     state.activityEditDate=state.data.date;
-    state.activityEditDevice=row?.device||'';
+    state.activityEditDevice=row?.device||state.data.devices.find(d=>d.platform==='android'&&!d.revoked)?.id||'';
     $('activity-date').textContent=state.activityEditDate+' · 北京时间';
     const now=Math.min(Date.now()/1000,state.data.end-60),start=row?.start??Math.max(state.data.start,now-1800),end=row?.end??now;
     $('activity-start').value=clock(start);$('activity-end').value=clock(end===state.data.end?end-1:end);
