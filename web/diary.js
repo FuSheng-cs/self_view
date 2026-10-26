@@ -8,25 +8,30 @@ window.SelfViewDiary=(()=>{
     const where=block.locations?.[0],indexes=block.episode_indexes.filter(i=>state.behavior?.episodes[i]);
     return `<article class="diary-entry"><div class="diary-time"><time>${clock(block.start)}</time><span>${clock(block.end)}</span></div><div class="diary-content"><h3>${esc(block.title)}</h3><p>记录 ${timeLabel(block.recorded_seconds)}${where?`<span class="entry-separator" aria-hidden="true">·</span>${esc(where.name)}${where.confidence==='supported'?'':'附近'}`:''}</p>${block.has_short_breaks?'<p class="entry-qualification">短暂间隔未计入使用</p>':''}<details data-panel-key="entry:${block.start}"><summary>详情</summary><div class="entry-details">${indexes.slice(0,30).map(i=>{const e=state.behavior.episodes[i];return `<div><span>${clock(e.start)}–${clock(e.end)}</span><span>${esc(e.apps.map(a=>a.label||a.app).join('、')||e.state_label)}</span>${!state.demo?`<button class="text-button" data-entry-index="${i}">补充说明</button>`:''}</div>`;}).join('')}</div></details></div></article>`;
   }
-  function render(){
+  function renderActivity(){
+    const timeline=$('activity-timeline');if(!timeline)return;
     $('new-activity-label').disabled=state.demo||!state.behavior;
-    const x=state.experience;if(!x){$('activity-timeline').innerHTML=empty('记录正在整理','收到数据后会自动显示。');return;}
-    const open=new Set([...$('activity-timeline').querySelectorAll('details[open][data-panel-key]')].map(el=>el.dataset.panelKey));
-    $('diary-brief').textContent=x.brief;
-    $('first-run').hidden=!x.onboarding;
-    for(const node of [$('phone-primary'),$('common-places-panel'),document.querySelector('.diary-layout')])node.hidden=x.onboarding;
-    health();
-    $('overview-categories').innerHTML=categoryRows(state.data.phone?.categories||[],state.data.screen_seconds);
-    $('common-place-list').innerHTML=placeRows(state.data.phone?.common_places||[]);
+    const x=state.experience;if(!x){timeline.innerHTML=empty('记录正在整理','收到数据后会自动显示。');return;}
+    const open=new Set([...timeline.querySelectorAll('details[open][data-panel-key]')].map(el=>el.dataset.panelKey));
     const blocks=x.blocks.filter(b=>b.platforms.every(p=>p==='android'));
     $('behavior-status').textContent=blocks.length?`${blocks.length}个片段，自动整理`:'收到记录后自动出现';
-    $('activity-timeline').innerHTML=blocks.slice(0,limit).map(row).join('')||empty('这一天还没有手机使用片段','收到手机记录后自动显示。');
+    timeline.innerHTML=blocks.slice(0,limit).map(row).join('')||empty('这一天还没有手机使用片段','收到手机记录后自动显示。');
     $('more-activity').hidden=blocks.length<=limit;
-    $('activity-timeline').querySelectorAll('[data-entry-index]').forEach(b=>b.onclick=()=>SelfViewBehavior.edit(state.behavior.episodes[Number(b.dataset.entryIndex)]));
-    for(const el of $('activity-timeline').querySelectorAll('details[data-panel-key]'))el.open=open.has(el.dataset.panelKey);
-    $('dorm-panel').hidden=!state.data.dorm_limit?.configured;
-    const sleep=state.data.sleep;document.querySelector('.sleep-panel').hidden=sleep?.status==='insufficient_data'&&!sleep?.last_phone_use_end&&!sleep?.first_phone_use_start&&!sleep?.wake_at;
+    timeline.querySelectorAll('[data-entry-index]').forEach(b=>b.onclick=()=>SelfViewBehavior.edit(state.behavior.episodes[Number(b.dataset.entryIndex)]));
+    for(const el of timeline.querySelectorAll('details[data-panel-key]'))el.open=open.has(el.dataset.panelKey);
   }
-  $('more-activity').onclick=()=>{limit+=24;render();};
-  return {render,categoryRows,placeRows,reset(){limit=24;}};
+  function render(){
+    const x=state.experience;if(!x)return;
+    $('diary-brief').textContent=x.brief;
+    $('first-run').hidden=!x.onboarding;
+    for(const node of [$('phone-primary'),$('common-places-panel'),document.querySelector('.life-context')])if(node)node.hidden=x.onboarding;
+    health();
+    if($('overview-categories'))$('overview-categories').innerHTML=categoryRows(state.data.phone?.categories||[],state.data.screen_seconds);
+    if($('common-place-list'))$('common-place-list').innerHTML=placeRows(state.data.phone?.common_places||[]);
+    if($('dorm-panel'))$('dorm-panel').hidden=!state.data.dorm_limit?.configured;
+    const sleep=state.data.sleep;
+    const sleepPanel=document.querySelector('.sleep-panel');if(sleepPanel)sleepPanel.hidden=sleep?.status==='insufficient_data'&&!sleep?.last_phone_use_end&&!sleep?.first_phone_use_start&&!sleep?.wake_at;
+  }
+  const moreActivity=$('more-activity');if(moreActivity)moreActivity.onclick=()=>{limit+=24;renderActivity();};
+  return {render,renderApps:renderActivity,categoryRows,placeRows,reset(){limit=24;}};
 })();

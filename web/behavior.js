@@ -34,6 +34,7 @@
   }
   function render(view){
     if(view==='overview'){if(typeof SelfViewDiary!=='undefined')SelfViewDiary.render();}
+    if(view==='apps'){if(typeof SelfViewDiary!=='undefined'&&SelfViewDiary.renderApps)SelfViewDiary.renderApps();}
     if(view==='insights'){
       renderNetwork();insights();
       for(const format of ['json','jsonl']){const link=$('ai-'+format);if(link){link.href=appUrl(`/api/v1/ai/export?date=${encodeURIComponent(state.data.date)}&format=${format}`);link.hidden=state.demo;}}
