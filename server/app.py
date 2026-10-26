@@ -489,6 +489,18 @@ def create_app():
     def day(date: str, device_id: str | None = None, _=Depends(owner)):
         return report_data.build_day_report(date, device_id)
 
+    @app.get('/api/v1/experience/day')
+    def day_experience(date:str,_=Depends(owner)):
+        # The diary, counters and behaviour explain the same received snapshot.
+        try:
+            with db.connect() as c:
+                c.execute('BEGIN')
+                data=report_data.build_day_report(date,connection=c)
+                document=behavior.build(date,c,report=data)
+        except ValueError as error:
+            raise HTTPException(422,str(error)) from None
+        return {**data,'behavior':document,'experience':document['experience']}
+
     def checked_document(date):
         try:
             return behavior.document(date)
@@ -623,7 +635,10 @@ def create_app():
     def demo(date: str):
         from .demo import make_demo
         try:
-            return make_demo(date)
+            from . import experience
+            data=make_demo(date)
+            document,reading=experience.preview(data)
+            return {**data,'behavior':document,'experience':reading}
         except ValueError:
             raise HTTPException(422, "日期格式应为 YYYY-MM-DD")
 

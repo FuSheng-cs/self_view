@@ -1,0 +1,49 @@
+/* Daily reading surface; diagnostics and machine activity stay secondary. */
+#overview-view{display:block}
+.daybook-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin:8px 0 20px}
+.daybook-intro>p{font-size:16px;line-height:1.8;max-width:58ch;color:#36546c;text-wrap:pretty}
+.daybook-intro button{white-space:nowrap}
+.diary-health{display:flex;align-items:center;gap:8px;font-size:12px;color:#596f82;flex-wrap:wrap;margin-bottom:18px}
+.service-dot{width:6px;height:6px;border-radius:50%;background:#178679;flex-shrink:0}
+.diary-health small{font-size:11px}.diary-health.normal small{display:none}
+.diary-health.attention{padding:12px 15px;background:#fff5e8;border-radius:8px;color:#805416}
+.diary-health.attention .service-dot{background:#946018}.diary-health.waiting .service-dot{background:#8795a6}.diary-health.new{display:none}
+.behavior-ribbon{grid-template-columns:repeat(3,minmax(0,1fr));padding:17px 0;margin-bottom:26px;gap:20px}
+.behavior-ribbon>div{padding-left:12px;border-left-width:2px}.behavior-ribbon strong{font-size:25px;font-weight:600}.behavior-ribbon .background{border-color:#8795a6}
+.diary-layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:24px;align-items:start}
+.diary-main,.diary-aside{min-width:0}.diary-main .activity-panel{padding:24px 26px}
+.diary-entry{display:grid;grid-template-columns:59px minmax(0,1fr);gap:17px;padding:21px 0;border-top:1px solid #e6edf3}
+.diary-time{font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:7px;padding-top:2px;font-size:14px}
+.diary-time>span{font-size:11px;color:#596f82}.diary-content{padding-left:16px;border-left:2px solid #178679;min-width:0}
+.possible .diary-content{border-color:#aebdca}.diary-content h3{font-size:16px;line-height:1.6;font-weight:600;overflow-wrap:anywhere}
+.diary-content>p{font-size:12px;color:#596f82;line-height:1.8;margin-top:6px}
+.diary-content .entry-qualification{font-size:11px;color:#596f82}.entry-separator{margin:0 7px;color:#afbfcc}
+.diary-content details{margin-top:9px}.diary-content summary{font-size:11px;color:#61788c;cursor:pointer;min-height:30px;padding-block:5px}
+.entry-details{margin:12px 0}.entry-details>div{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;border-top:1px solid #edf2f6;padding:9px 0;font-size:11px;align-items:start}
+.entry-details>div>span{overflow-wrap:anywhere}.entry-details>div>span:first-child{font-variant-numeric:tabular-nums;color:#61788c}.entry-details button{font-size:11px}
+.optional-detail{border-top:1px solid #e6edf3;padding-top:16px;margin-top:12px}
+.optional-detail>summary,.distribution-panel>summary,.network-detail>summary,.setup-panel>summary,.mcp-panel>summary{font-size:13px;color:#526c81;cursor:pointer;min-height:30px}
+.optional-detail[open]>summary,.distribution-panel[open]>summary{margin-bottom:16px}
+.diary-aside .panel{padding:20px;border-radius:10px;margin-top:0;margin-bottom:18px}.diary-aside .section-heading{align-items:start}.diary-aside h2{font-size:15px}
+.diary-aside .section-heading p{font-size:11px}.diary-aside .section-heading button{font-size:11px;padding:0}
+.diary-aside .sleep-summary{display:block;margin:18px 0 0}.diary-aside .sleep-duration{font-size:29px}
+.diary-aside .sleep-times{margin-top:12px;display:grid;gap:8px}.diary-aside .sleep-times>div{display:flex;justify-content:space-between;gap:12px}
+.diary-aside .sleep-times dd{font-size:13px}.diary-aside .sleep-times dt{font-size:11px}.diary-aside .sleep-status{font-size:11px}
+.diary-aside .dorm-summary{gap:14px}.diary-aside #dorm-used,.diary-aside #dorm-balance{font-size:24px}.diary-aside .dorm-remaining{min-width:0}
+.diary-aside .dorm-remaining span,.diary-aside .dorm-summary p{font-size:10px}.diary-aside #dorm-status{font-size:12px;line-height:1.8}
+.diary-aside #dorm-rule,.diary-aside #dorm-quality{font-size:11px;line-height:1.8}.diary-aside .journey-preview .section-heading button{font-size:11px}
+.diary-aside .short-stay{font-size:12px;display:block}.diary-aside .short-stay span{display:block;margin-top:5px}
+.machine-panel{padding:12px 4px;margin:20px 0 26px}.machine-panel h2{font-size:15px}.machine-panel .section-heading p{font-size:11px}
+.machine-row{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;padding:14px 0;border-bottom:1px solid #e3eaf1;font-size:12px;color:#526c81}
+.machine-row time{font-size:11px;font-variant-numeric:tabular-nums}.machine-row strong{font-size:12px;font-weight:500;overflow-wrap:anywhere}.machine-row p{font-size:11px;color:#596f82;margin-top:4px}
+.distribution-panel{margin-top:20px}.distribution-panel .day-panel{padding:12px 0;background:none;border:0;box-shadow:none}.distribution-panel .time-display{font-size:24px}.distribution-panel .hours-heading h2{font-size:14px}
+.first-run{padding:35px 30px;background:#fff;border:1px solid #e0e9f0;border-radius:12px;margin:20px 0}.first-run h2{font-size:22px}.first-run p{max-width:54ch;line-height:1.9;color:#596f82;margin-top:12px}.first-run>div{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+.device-card details{margin-top:18px}.device-card details>summary{font-size:12px}.device-card .device-advice{font-size:12px}.setup-panel h2{margin-top:14px}.mcp-panel .section-heading{margin-top:15px}
+.header-actions #refresh{width:34px;height:34px;color:#61788c;background:none}.header-actions #today{min-height:34px}
+.insight-intro .eyebrow{display:none}.insight-intro h2{font-size:23px}
+.diary-layout[hidden]{display:none!important}
+@media(max-width:1120px){.diary-layout{grid-template-columns:minmax(0,1fr) 255px;gap:20px}.diary-aside .panel{padding:17px}.diary-main .activity-panel{padding:22px}.entry-details>div{grid-template-columns:1fr}.entry-details button{width:max-content}}
+@media(max-width:920px){.diary-layout{grid-template-columns:1fr}.diary-aside{display:grid;grid-template-columns:1fr 1fr;gap:18px}.diary-aside .panel{margin-bottom:0}.daybook-intro>p{font-size:15px}.diary-aside .journey-preview{grid-column:1/-1}}
+@media(max-width:820px){.sidebar nav{grid-template-columns:repeat(4,minmax(0,1fr))}.daybook-intro{gap:12px;margin-bottom:14px}.daybook-intro>p{font-size:14px}.daybook-intro button{font-size:12px;padding-inline:0}.behavior-ribbon{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:16px 0;margin-bottom:20px}.behavior-ribbon>div{padding-left:9px}.behavior-ribbon strong{font-size:20px;line-height:1.5}.behavior-ribbon span{font-size:11px}.diary-main .activity-panel{padding:20px}.diary-content h3{font-size:15px}.diary-entry{grid-template-columns:46px minmax(0,1fr);gap:11px;padding:19px 0}.diary-time{font-size:13px}.diary-content{padding-left:12px}.diary-content>p{font-size:11px}.diary-layout{gap:8px}.machine-row{grid-template-columns:80px minmax(0,1fr) auto;gap:10px}.machine-row>span{font-size:11px}.diary-health small{width:100%;padding-left:14px}.diary-health.attention small{width:auto}.diary-health.attention button{margin-left:auto}.diary-aside{gap:14px}.page-header{margin-bottom:0}}
+@media(max-width:520px){.diary-aside{display:block}.diary-aside .panel{margin-bottom:15px}.diary-main .activity-panel{padding:18px}.behavior-ribbon strong{font-size:18px}.activity-filter select{min-width:102px;max-width:102px}.diary-aside .sleep-summary{display:flex;align-items:start;justify-content:space-between;gap:14px}.diary-aside .sleep-times{margin-top:0;min-width:140px}.diary-aside .sleep-times>div{display:block}.first-run{padding:26px 22px}.first-run h2{font-size:20px}.entry-details>div{gap:4px}.diary-content>p .entry-separator{margin:0 5px}.machine-panel .section-heading p{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.diary-entry{animation:none}.diary-content details{scroll-behavior:auto}}

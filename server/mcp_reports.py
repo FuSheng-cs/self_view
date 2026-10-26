@@ -136,8 +136,9 @@ def daily(date="", top_apps=20, include_locations=True):
     if not 1 <= top_apps <= 50:
         raise ValueError("top_apps 必须在1至50之间")
     with snapshot() as c:
-        result = summarize_day(report_data.build_day_report(day.isoformat(), connection=c), top_apps, include_locations)
-        result['behavior'] = behavior.compact(behavior.build(day.isoformat(), c), include_locations)
+        data=report_data.build_day_report(day.isoformat(), connection=c)
+        result = summarize_day(data, top_apps, include_locations)
+        result['behavior'] = behavior.compact(behavior.build(day.isoformat(), c,report=data), include_locations)
         return result
 
 
@@ -152,8 +153,8 @@ def weekly(date_in_week="", top_apps=20, include_locations=True):
         raw = [report_data.build_day_report((first + timedelta(days=i)).isoformat(), connection=c)
                for i in range((through - first).days + 1)]
         reports = [summarize_day(d, top_apps, include_locations) for d in raw]
-        for item in reports:
-            item['behavior'] = behavior.compact(behavior.build(item['date'], c), include_locations)
+        for item,data in zip(reports,raw):
+            item['behavior'] = behavior.compact(behavior.build(item['date'], c,report=data), include_locations)
     def total_apps(computer=False):
         totals = {}
         for d in raw:

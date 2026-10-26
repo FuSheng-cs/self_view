@@ -46,14 +46,15 @@ assert.equal(element('dorm-balance').textContent,'—','missing location cannot 
 assert.match(element('dorm-status').textContent,/不足/);
 vm.runInContext(`state.data.dorm_limit={configured:true,eligible_seconds:600,remaining_seconds:6600,exceeded:false,possibly_exceeded:true,status:'within_observed_limit',uncertain_seconds:7200,excluded_windows:{night:'22:00–次日08:00',lunch:'12:30–13:30'},place_names:['宿舍'],policy:{lunch_start:'12:30',lunch_end:'13:30',place_ids:['dorm']}};state.data.places=[{id:'dorm',name:'宿舍'}];renderDormLimit();openDormPolicy()`,context);
 assert.equal(element('dorm-balance-label').textContent,'剩余参考额度','previous over-limit label is cleared');
-assert.match(element('dorm-status').textContent,/可能超限/);
+assert.match(element('dorm-status').textContent,/地点不确定/);
+assert.doesNotMatch(element('dorm-status').textContent,/未超限|请核对/);
 assert.match(element('dorm-rule').textContent,/12:30–13:30/);
 assert.equal(element('dorm-place').value,'dorm');
 assert.equal(element('dorm-lunch-start').value,'12:30');
 assert.equal(element('dorm-dialog').open,true);
 vm.runInContext(`state.data.dorm_limit={configured:true,eligible_seconds:300,exceeded:false,possibly_exceeded:true,possible_upper_seconds:10800,unknown_seconds:10500,excluded_windows:{night:'22:00–08:00',lunch:'12:00–14:00'},place_names:['宿舍']};renderDormLimit()`,context);
-assert.equal(element('dorm-balance-label').textContent,'可能上界');
-assert.equal(element('dorm-balance').textContent,'3小时 0分');
+assert.equal(element('dorm-balance-label').textContent,'剩余参考额度');
+assert.equal(element('dorm-balance').textContent,'1小时 55分','unknown upper bounds must not look like actual stay duration');
 assert.match(element('dorm-quality').textContent,/地点无法判定/);
 vm.runInContext(`state.data.stays=[{start:1000,end:2800,duration:1800,place_id:'dorm',evidence:[{start:1000,end:1600,confidence:'supported',place_ids:['dorm']},{start:1600,end:2800,confidence:'approximate',place_ids:['dorm']}]}];state.journeyRange=[300,900]`,context);
 const clippedEvidence=JSON.parse(vm.runInContext('JSON.stringify(journeyData().stays[0])',context));

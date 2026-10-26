@@ -16,7 +16,7 @@ from . import analytics, db, report_data
 from .location_model import VERSION as LOCATION_VERSION
 from .space import Space
 
-VERSION = 'behavior-v1.2'
+VERSION = 'behavior-v2'
 PURPOSES = {'development': '开发工具', 'reading': '阅读／学习', 'video': '视频',
             'audio': '音频', 'communication': '沟通', 'browsing': '浏览器使用',
             'work': '工作／学习', 'leisure': '休闲', 'unknown': '待判断'}
@@ -39,16 +39,16 @@ def revision(c, date):
     return (row[0] if row else 0, int(policy[0]) if policy else 0)
 
 
-def purpose(app, rules):
+def purpose(app, rules, label=''):
     if app in rules:
         return rules[app]['purpose'], 'user_rule'
-    name = app.lower()
+    name = (app+' '+label).lower()
     groups = [('development', ('code.exe', 'codex', 'idea', 'pycharm', 'studio64', 'windowsterminal', 'powershell', 'devenv')),
-              ('reading', ('obsidian', 'acrobat', 'readera', 'weread', 'kindle')),
-              ('video', ('bilibili', 'danmaku.bili', 'douyin', 'tiktok', 'vlc', 'iqiyi', 'youku')),
-              ('audio', ('music', 'spotify', 'podcast')),
-              ('communication', ('wechat', 'weixin', 'tencent.mm', 'qq.exe', 'com.tencent.mobileqq', 'telegram', 'slack')),
-              ('browsing', ('chrome', 'msedge', 'firefox', 'browser'))]
+              ('reading', ('obsidian', 'acrobat', 'readera', 'weread', 'kindle','微信读书','阅读','读书','电子书','笔记')),
+              ('video', ('bilibili', 'danmaku.bili', 'douyin', 'tiktok', 'vlc', 'iqiyi', 'youku','youtube','哔哩哔哩','抖音','快手','视频','播放器')),
+              ('audio', ('music', 'spotify', 'podcast','音乐','播客')),
+              ('communication', ('wechat', 'weixin', 'tencent.mm', 'qq.exe', 'com.tencent.mobileqq', 'telegram', 'slack','微信','钉钉','飞书')),
+              ('browsing', ('chrome', 'msedge', 'firefox', 'browser','浏览器'))]
     for category, markers in groups:
         if any(marker in name for marker in markers):
             return category, 'application_hint'
@@ -64,7 +64,7 @@ def _merge(rows):
     for row in rows:
         # Preserve actual boundaries: no rounding a 10 second event into 5 minutes.
         signature = lambda r: (r['state'], r['purpose'], r['purpose_source'], r['confidence'],
-                               r['apps'], r['evidence'], r['user_label'], r['alternatives'])
+                               r['apps'], r['evidence'], r['user_label'], r['alternatives'],r.get('machine_running'),r.get('input_state'))
         if result and result[-1]['end'] == row['start'] and signature(result[-1]) == signature(row):
             result[-1]['end'] = row['end']
             result[-1]['seconds'] += row['seconds']
@@ -73,13 +73,13 @@ def _merge(rows):
     return result
 
 
-def build(date, c, now=None):
+def build(date, c, now=None, report=None):
     now = time.time() if now is None else now
     start, end = analytics.day_bounds(date)
     if start > now:
         raise ValueError('未来日期尚未产生记录')
     end = min(end, now)
-    report = report_data.build_day_report(date, connection=c)
+    report = report if report is not None else report_data.build_day_report(date, connection=c)
     space=Space.configured()
     stored_name=c.execute("SELECT value FROM settings WHERE key='space_name'").fetchone()
     space_info={'id':space.id,'name':stored_name[0] if stored_name else space.default_name}
@@ -125,12 +125,15 @@ def build(date, c, now=None):
             apps = sorted({(s['app'], s['label']) for s in foreground})[:8]
             if not apps and latest and latest['app']:
                 apps = [(latest['app'], latest['label'] or latest['app'])]
+            category, source = purpose(apps[0][0], rules,apps[0][1]) if len(apps) == 1 else ('unknown', 'unknown')
             facts, alternatives = [], []
             if foreground: facts.append('foreground_session')
             if active: facts.append('recent_input_interval')
             if latest: facts.append('sampled_device_window')
-            machine_active = latest and ((data.get('cpu_percent') or 0) >= 3 or
+            machine_active = bool(latest and ((data.get('cpu_percent') or 0) >= 3 or
+                              max((p['cpu_percent'] for p in data.get('background_processes',[])),default=0)>=3 or
                               (latest.get('rx_bytes') or 0)+(latest.get('tx_bytes') or 0)>=131072)
+                              )
             if device['platform'] == 'android':
                 state, confidence = ('phone_use', 'high') if foreground else ('unknown', 'unknown')
                 previous_screen=next((e for e in reversed(lifecycle) if e['ts']<=a),None)
@@ -147,6 +150,9 @@ def build(date, c, now=None):
                 state, confidence = 'interactive', 'medium'
                 facts.append('input_changed_within_window')
                 alternatives.append('窗口内发生过输入，不代表每一秒都在操作')
+            elif foreground and category in {'video','audio','reading','browsing'}:
+                state,confidence='passive_possible','low'
+                alternatives.append('前台应用可供阅读或播放；缺少输入不能确认是否一直在看')
             elif machine_active and (data.get('idle_seconds_end') or 0) >= 180:
                 state, confidence = 'background_work', 'medium'
                 facts.append('machine_activity_without_recent_input')
@@ -159,7 +165,6 @@ def build(date, c, now=None):
                 alternatives.append('采样窗口未见近期交互，不能证明人已离开')
             else:
                 state, confidence = 'unknown', 'unknown'
-            category, source = purpose(apps[0][0], rules) if len(apps) == 1 else ('unknown', 'unknown')
             # App hints are not claims about a task when the computer is unattended.
             if state in {'background_work', 'locked', 'phone_locked','idle','unknown'}: category, source = 'unknown', 'unknown'
             confirmed = [l for l in labels if _overlap(l, a, b) and
@@ -170,7 +175,8 @@ def build(date, c, now=None):
                 'start': a, 'end': b, 'seconds': round(b-a, 3), 'state': state, 'state_label': STATES[state],
                 'purpose': category, 'purpose_label': PURPOSES[category], 'purpose_source': source,
                 'confidence': confidence, 'apps': [{'app': app, 'label': label} for app, label in apps],
-                'evidence': facts, 'alternatives': alternatives, 'user_label': chosen['label'] if chosen else None})
+                'evidence': facts, 'alternatives': alternatives, 'user_label': chosen['label'] if chosen else None,
+                'machine_running':machine_active,'input_state':'locked' if data.get('screen_state')=='locked' else 'recent' if active or data.get('input_changes',0)>0 else 'no_recent_input' if latest else 'unknown'})
         device_rows = _merge(device_rows)
         episodes.extend(device_rows)
         totals = Counter()
@@ -195,7 +201,7 @@ def build(date, c, now=None):
                          'purpose_label':PURPOSES[chosen['purpose']],'purpose_source':'user_confirmed','confidence':'high',
                          'apps':[],'evidence':['user_annotation'],'alternatives':['缺少设备采集依据，来自你的补充'],
                          'user_label':chosen['label']})
-    return {'schema': 'selfview.ai.day.v1', 'algorithm': VERSION, 'location_algorithm':LOCATION_VERSION,
+    document={'schema': 'selfview.ai.day.v1', 'algorithm': VERSION, 'location_algorithm':LOCATION_VERSION,
             'space':space_info,'source_url':(space.public_url or 'https://selfview.tiantaishiju.top')+'/?view=insights&date='+date,
             'date': date, 'timezone': 'Asia/Shanghai',
             'start': start, 'end': end, 'revision': revision_number, 'policy_revision': policy_revision, 'generated_at': now,
@@ -207,6 +213,9 @@ def build(date, c, now=None):
                            'arrival_window': s.get('arrival_window'), 'departure_window': s.get('departure_window')}
                           for s in report['stays']],
             'sleep': report['sleep'], 'dorm_limit': report['dorm_limit'], 'limitations': LIMITATIONS}
+    from . import experience
+    document['experience']=experience.build(report,document,now)
+    return document
 
 
 def json_lines(document):
@@ -277,6 +286,18 @@ def compact(doc, include_locations=True):
     value['episodes_truncated'] = len(selected) > 120
     value['episode_selection'] = 'prioritize_user_confirmed_and_longer_windows_then_time_order'
     value['network_window_count'] = len(doc['network_windows'])
+    story=[]
+    blocks=doc.get('experience',{}).get('blocks',[])
+    selected_blocks=sorted(sorted(blocks,key=lambda b:(b['title_source']=='user_confirmed',b['recorded_seconds']),reverse=True)[:24],key=lambda b:b['start'])
+    for block in selected_blocks:
+        row={k:block[k] for k in ('start','end','recorded_seconds','span_seconds','kind','title','title_source','platforms','apps','has_short_breaks','qualification')}
+        if not include_locations and row['title_source']=='user_confirmed':
+            row['title']='、'.join(a['label'] for a in row['apps'][:2]) or '用户补充的活动'
+        if include_locations:row['locations']=block['locations']
+        story.append(row)
+    value['day_story']=story
+    value['day_story_truncated']=len(blocks)>24
+    value['day_story_selection']='prioritize_user_confirmed_and_longer_blocks_then_time_order'
     background = {}
     for row in doc['machine_windows']:
         for process in row['background_processes']:
