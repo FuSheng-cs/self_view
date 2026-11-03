@@ -251,19 +251,26 @@ def create_app():
         name: str = Field(min_length=1, max_length=80)
         platform: Literal["android", "windows", "linux", "macos"]
         device_id: str | None = Field(default=None, max_length=80)
+        device_kind: Literal['phone','tablet'] | None = None
 
 
     @app.post("/api/v1/pairing")
     def pairing(body: Pairing, _=Depends(owner)):
         code = secrets.token_hex(5).upper()
         with db.connect() as c:
+            kind=db.device_kind(body.platform,body.device_kind or '')
+            if body.device_kind and body.platform!='android':
+                raise HTTPException(422,'手机／平板类型只适用于Android设备')
             if body.device_id:
-                original = c.execute("SELECT platform FROM devices WHERE id=?", (body.device_id,)).fetchone()
+                original = c.execute("SELECT platform,device_kind FROM devices WHERE id=?", (body.device_id,)).fetchone()
                 if not original or original["platform"] != body.platform:
                     raise HTTPException(404, "需要修复的设备不存在或类型不符")
+                kind=db.device_kind(original['platform'],original['device_kind'])
+                if body.device_kind and body.device_kind!=kind:
+                    raise HTTPException(422,'修复配对必须保留原设备的手机／平板类型')
             c.execute("DELETE FROM pairing WHERE expires<?", (time.time(),))
-            c.execute("INSERT INTO pairing(code_hash,name,platform,expires,device_id) VALUES(?,?,?,?,?)",
-                      (db.digest(code), body.name, body.platform, time.time() + 600, body.device_id))
+            c.execute("INSERT INTO pairing(code_hash,name,platform,expires,device_id,device_kind) VALUES(?,?,?,?,?,?)",
+                      (db.digest(code), body.name, body.platform, time.time() + 600, body.device_id,kind))
         return {"code": code, "expires_in": 600}
 
 
@@ -290,9 +297,10 @@ def create_app():
             if row["device_id"]:
                 c.execute("UPDATE devices SET token_hash=?,name=?,revoked=0 WHERE id=?", (db.digest(token), row["name"], device_id))
             else:
-                c.execute("INSERT INTO devices(id,name,platform,token_hash,created) VALUES(?,?,?,?,?)",
-                          (device_id, row["name"], row["platform"], db.digest(token), time.time()))
+                c.execute("INSERT INTO devices(id,name,platform,token_hash,created,device_kind) VALUES(?,?,?,?,?,?)",
+                          (device_id, row["name"], row["platform"], db.digest(token), time.time(),row['device_kind']))
         return {"device_id": device_id, "token": token, "name": row["name"], "platform": row["platform"],
+                'device_kind':db.device_kind(row['platform'],row['device_kind']),
                 'space_id':space.id,'space_name':space.name()}
 
 
@@ -424,8 +432,8 @@ def create_app():
     @app.get("/api/v1/devices")
     def devices(_=Depends(owner)):
         with db.connect() as c:
-            rows = c.execute("SELECT id,name,platform,created,received,status,revoked FROM devices ORDER BY created").fetchall()
-        return [{**dict(r), "status": json.loads(r["status"])} for r in rows]
+            rows = c.execute("SELECT id,name,platform,device_kind,created,received,status,revoked FROM devices ORDER BY created").fetchall()
+        return [{**dict(r), 'device_kind':db.device_kind(r['platform'],r['device_kind']),"status": json.loads(r["status"])} for r in rows]
 
 
     @app.delete("/api/v1/devices/{device_id}")

@@ -108,6 +108,10 @@ def initialize():
             c.execute("ALTER TABLE batches ADD COLUMN payload_hash TEXT")
         if "device_id" not in {r[1] for r in c.execute("PRAGMA table_info(pairing)")}:
             c.execute("ALTER TABLE pairing ADD COLUMN device_id TEXT REFERENCES devices(id)")
+        # Form factor belongs to the owner's pairing choice, not client status.
+        for table in ('devices','pairing'):
+            if 'device_kind' not in {r[1] for r in c.execute('PRAGMA table_info('+table+')')}:
+                c.execute("ALTER TABLE "+table+" ADD COLUMN device_kind TEXT NOT NULL DEFAULT ''")
         if 'device' not in {r[1] for r in c.execute('PRAGMA table_info(activity_labels)')}:
             c.execute("ALTER TABLE activity_labels ADD COLUMN device TEXT NOT NULL DEFAULT ''")
         # Cached AI journals include place/sleep/policy conclusions as well as telemetry.
@@ -152,11 +156,15 @@ def set_password(password: str, *, invalidate_sessions: bool = True):
             c.execute("UPDATE mcp_grants SET revoked=1")
 
 
-def create_device(name: str, platform: str) -> dict:
+def device_kind(platform: str, stored: str = '') -> str:
+    return ('tablet' if stored=='tablet' else 'phone') if platform=='android' else 'computer'
+
+
+def create_device(name: str, platform: str, kind: str = '') -> dict:
     token = secrets.token_urlsafe(40)
     device_id = secrets.token_hex(10)
     with connect() as c:
-        c.execute("INSERT INTO devices(id,name,platform,token_hash,created) VALUES(?,?,?,?,?)",
-                  (device_id, name[:80], platform, digest(token), time.time()))
-    return {"device_id": device_id, "token": token, "name": name, "platform": platform}
+        c.execute("INSERT INTO devices(id,name,platform,token_hash,created,device_kind) VALUES(?,?,?,?,?,?)",
+                  (device_id, name[:80], platform, digest(token), time.time(),device_kind(platform,kind)))
+    return {"device_id": device_id, "token": token, "name": name, "platform": platform,'device_kind':device_kind(platform,kind)}
 

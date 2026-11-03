@@ -53,7 +53,7 @@ def install(app, owner, rate_limit):
         top_apps: Annotated[int, Field(ge=1, le=50, description="返回前多少个应用，1至50") ] = 20,
         include_locations: Annotated[bool, Field(description="是否包含地点停留和地点顺序；不返回原始坐标") ] = True,
     ) -> dict[str, Any]:
-        """查询 Self View 某天的手机时长、独立电脑时长、预估睡眠、寝室白天2小时限额和地点停留。寝室扣除22:00–08:00及配置的午休，模糊定位和缺失需说明。睡眠wake_at是有效起床时间。"""
+        """查询某天手机与平板去重时长及每台设备时长、独立电脑时长、预估睡眠和地点停留。phone字段兼容包含平板，不能相加重复时段；睡眠、行迹和寝室2小时限额仅使用主手机，personal_context标明来源。睡眠wake_at是有效起床时间。"""
         return mcp_reports.daily(date, top_apps, include_locations)
 
     @server.tool(title="查询某周的使用与地点摘要", annotations=annotations, meta=tool_meta)

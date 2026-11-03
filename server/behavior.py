@@ -16,7 +16,7 @@ from . import analytics, db, report_data
 from .location_model import VERSION as LOCATION_VERSION
 from .space import Space
 
-VERSION = 'behavior-v2.2'
+VERSION = 'behavior-v2.3'
 PURPOSES = {'development': '开发工具', 'reading': '阅读／学习', 'video': '视频',
             'audio': '音频', 'communication': '沟通', 'browsing': '浏览器使用',
             'work': '工作／学习', 'learning': '学习', 'leisure': '休闲', 'games':'游戏', 'daily':'生活服务', 'unknown': '待判断'}
@@ -175,6 +175,7 @@ def build(date, c, now=None, report=None):
             chosen = confirmed[-1] if confirmed else None
             if chosen: category, source = chosen['purpose'], 'user_confirmed'
             device_rows.append({'device': device_id, 'device_name': device['name'], 'platform': device['platform'],
+                'device_kind':device.get('device_kind',db.device_kind(device['platform'])),
                 'start': a, 'end': b, 'seconds': round(b-a, 3), 'state': state, 'state_label': STATES[state],
                 'purpose': category, 'purpose_label': PURPOSES[category], 'purpose_source': source,
                 'confidence': confidence, 'apps': [{'app': app, 'label': label} for app, label in apps],
@@ -186,6 +187,7 @@ def build(date, c, now=None, report=None):
         for row in device_rows: totals[row['state']] += row['seconds']
         valid_networks = [n for n in networks if n['device'] == device_id and n['fully_within_day'] and n['status'] == 'available']
         summaries.append({'device': device_id, 'name': device['name'], 'platform': device['platform'],
+                          'device_kind':device.get('device_kind',db.device_kind(device['platform'])),
                           'states_seconds': {s: round(totals[s], 2) for s in STATES},
                           'network_status': 'available' if valid_networks else 'not_collected_or_unavailable',
                           'network_bytes_in_contained_windows': sum((n['rx_bytes'] or 0)+(n['tx_bytes'] or 0) for n in valid_networks) if valid_networks else None,
@@ -215,7 +217,8 @@ def build(date, c, now=None, report=None):
             'locations': [{'name': s['name'], 'start': s['start'], 'end': s['end'], 'confidence': s['confidence'],
                            'arrival_window': s.get('arrival_window'), 'departure_window': s.get('departure_window')}
                           for s in report['stays']],
-            'sleep': report['sleep'], 'dorm_limit': report['dorm_limit'], 'limitations': LIMITATIONS}
+            'sleep': report['sleep'], 'dorm_limit': report['dorm_limit'],
+            'personal_context':report.get('personal_context'), 'limitations': LIMITATIONS}
     from . import experience
     document['experience']=experience.build(report,document,now)
     return document

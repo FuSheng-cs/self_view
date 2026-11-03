@@ -6,14 +6,16 @@ window.SelfViewDiary=(()=>{
   function health(){const h=state.experience?.service;if(!h)return;$('diary-health').className='diary-health '+h.state;$('diary-health').innerHTML=`<span class="service-dot" aria-hidden="true"></span><span>${esc(h.title)}</span><small>${esc(h.detail)}</small>${h.needs_action?'<button class="text-button" data-go="devices">查看设置</button>':''}`;}
   function row(block){
     const where=block.locations?.[0],indexes=block.episode_indexes.filter(i=>state.behavior?.episodes[i]).slice().sort((a,b)=>state.behavior.episodes[b].start-state.behavior.episodes[a].start||state.behavior.episodes[b].end-state.behavior.episodes[a].end);
-    return `<article class="diary-entry"><div class="diary-time"><time>${clock(block.start)}</time><span>${clock(block.end)}</span></div><div class="diary-content"><h3>${esc(block.title)}</h3><p>记录 ${timeLabel(block.recorded_seconds)}${where?`<span class="entry-separator" aria-hidden="true">·</span>${esc(where.name)}${where.confidence==='supported'?'':'附近'}`:''}</p>${block.has_short_breaks?'<p class="entry-qualification">短暂间隔未计入使用</p>':''}<details data-panel-key="entry:${block.start}"><summary>详情</summary><div class="entry-details">${indexes.slice(0,30).map(i=>{const e=state.behavior.episodes[i];return `<div><span>${clock(e.start)}–${clock(e.end)}</span><span>${esc(e.apps.map(a=>a.label||a.app).join('、')||e.state_label)}</span>${!state.demo?`<button class="text-button" data-entry-index="${i}">补充说明</button>`:''}</div>`;}).join('')}</div></details></div></article>`;
+    const deviceNames=state.data.devices.length>1?[...new Set(indexes.map(i=>state.behavior.episodes[i].device_name).filter(Boolean))]:[];
+    return `<article class="diary-entry"><div class="diary-time"><time>${clock(block.start)}</time><span>${clock(block.end)}</span></div><div class="diary-content"><h3>${esc(block.title)}</h3><p>${deviceNames.length?esc(deviceNames.join('、'))+' · ':''}记录 ${timeLabel(block.recorded_seconds)}${where?`<span class="entry-separator" aria-hidden="true">·</span>${esc(where.name)}${where.confidence==='supported'?'':'附近'}`:''}</p>${block.has_short_breaks?'<p class="entry-qualification">短暂间隔未计入使用</p>':''}<details data-panel-key="entry:${block.start}"><summary>详情</summary><div class="entry-details">${indexes.slice(0,30).map(i=>{const e=state.behavior.episodes[i];return `<div><span>${clock(e.start)}–${clock(e.end)}</span><span>${esc(e.apps.map(a=>a.label||a.app).join('、')||e.state_label)}${state.data.devices.length>1&&e.device_name?' · '+esc(e.device_name):''}</span>${!state.demo?`<button class="text-button" data-entry-index="${i}">补充说明</button>`:''}</div>`;}).join('')}</div></details></div></article>`;
   }
   function renderActivity(){
     const timeline=$('activity-timeline');if(!timeline)return;
     $('new-activity-label').disabled=state.demo||!state.behavior;
     const x=state.experience;if(!x){timeline.innerHTML=empty('记录正在整理','收到数据后会自动显示。');return;}
     const open=new Set([...timeline.querySelectorAll('details[open][data-panel-key]')].map(el=>el.dataset.panelKey));
-    const blocks=x.blocks.filter(b=>b.platforms.every(p=>p==='android')).sort((a,b)=>b.start-a.start||b.end-a.end);
+    const deviceView=state.data.phone?.device_views?.find(d=>d.id===state.appDevice);
+    const blocks=(deviceView?.blocks||x.blocks).filter(b=>b.platforms.every(p=>p==='android')).slice().sort((a,b)=>b.start-a.start||b.end-a.end);
     $('behavior-status').textContent=blocks.length?`${blocks.length}个片段，最新在前`:'收到记录后自动出现';
     timeline.innerHTML=blocks.slice(0,limit).map(row).join('')||empty('这一天还没有手机使用片段','收到手机记录后自动显示。');
     $('more-activity').hidden=blocks.length<=limit;
@@ -28,6 +30,7 @@ window.SelfViewDiary=(()=>{
     health();
     if($('overview-categories'))$('overview-categories').innerHTML=categoryRows(state.data.phone?.categories||[],state.data.screen_seconds);
     if($('common-place-list'))$('common-place-list').innerHTML=placeRows(state.data.phone?.common_places||[]);
+    const source=$('personal-context-source');if(source)source.textContent=state.data.devices.some(d=>d.device_kind==='tablet')?'仅以'+(state.data.personal_context?.device_name||'主手机')+'估算，不使用平板位置或使用间隔。':'';
     if($('dorm-panel'))$('dorm-panel').hidden=!state.data.dorm_limit?.configured;
     const sleep=state.data.sleep;
     const sleepPanel=document.querySelector('.sleep-panel');if(sleepPanel)sleepPanel.hidden=sleep?.status==='insufficient_data'&&!sleep?.last_phone_use_end&&!sleep?.first_phone_use_start&&!sleep?.wake_at;

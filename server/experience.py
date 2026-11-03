@@ -28,7 +28,9 @@ def health(devices,now):
             waiting.append('设备暂未同步，联网后会补传已保存的记录');continue
         if s.get('permission_usage') is False:
             issues.append({'kind':'usage_permission','message':'应用记录需要一次系统授权','device':device['id']})
-        if s.get('permission_location')=='denied' or s.get('location_health')=='permission_denied':
+        if device.get('device_kind')=='tablet':
+            pass  # Tablet application statistics do not require location permission.
+        elif s.get('permission_location')=='denied' or s.get('location_health')=='permission_denied':
             issues.append({'kind':'location_permission','message':'位置记录需要一次系统授权','device':device['id']})
         elif s.get('location_enabled') is False or s.get('location_health')=='system_off':
             issues.append({'kind':'location_off','message':'位置记录等待系统定位开启','device':device['id']})
@@ -85,6 +87,12 @@ def _blocks(indexed,kind,stays):
                        'has_short_breaks':duration<group['end']-group['start'],'locations':context,
                        'qualification':'有前台窗口，但不能确认是否一直在看' if kind=='possible' else '机器活动，未计入人的交互' if kind=='machine' else ''})
     return result
+
+
+def mobile_blocks(episodes,stays,device_id):
+    """Per-device reading groups retaining original episode indexes."""
+    return _blocks([(i,e) for i,e in enumerate(episodes) if e.get('device')==device_id and e['platform']=='android'
+                    and (e['state']=='phone_use' or e.get('purpose_source')=='user_confirmed')],'activity',stays)
 
 
 def build(report,document,now=None):

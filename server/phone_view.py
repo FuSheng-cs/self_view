@@ -1,4 +1,4 @@
-"""Phone-only website projection. AI/MCP reports retain every device."""
+"""Android phone/tablet website projection. Computers remain AI-only."""
 from collections import defaultdict
 from datetime import datetime,timedelta
 from . import analytics,behavior,experience,report_data
@@ -53,6 +53,14 @@ def project(data,document,rules=None):
     # Only phone-associated optional notes/rules are exposed to the website.
     notes=[dict(r) for r in document.get('user_annotations',[]) if r.get('device') in ids]
     apps={s['app'] for s in sessions}
+    device_views=[]
+    for device in phones:
+        rows=[s for s in sessions if s['device']==device['id']]
+        device_views.append({'id':device['id'],'name':device['name'],
+                             'device_kind':device.get('device_kind','phone'),
+                             **analytics.summarize(rows,data['start'],data['end']),
+                             'categories':categories(rows,rules or {}),
+                             'blocks':experience.mobile_blocks(doc['episodes'],stays,device['id'])})
     app_categories=[]
     for app in sorted(apps):
         label=next((s.get('label') or app for s in reversed(sessions) if s['app']==app),app)
@@ -61,6 +69,9 @@ def project(data,document,rules=None):
         app_categories.append({'app':app,'label':label,'purpose':selected,'source':source,
                                'automatic_purpose':automatic,'automatic_label':LABELS[automatic]})
     value['phone']={'categories':categories(sessions,rules or {}),'common_places':common_places(value),
+                    'device_views':device_views,
+                    'usage_label':('手机与平板' if any(d.get('device_kind')!='tablet' for d in phones) else '平板') if any(d.get('device_kind')=='tablet' for d in phones) else '手机',
+                    'usage_scope':'android_phone_and_tablet_union',
                     'category_options':LABELS,'app_categories':app_categories,
                     'category_note':'分类按应用时段合并；不同类别可能重叠，不同于具体任务或专注程度。',
                     'rules':[dict(r) for app,r in (rules or {}).items() if app in apps],'annotations':notes}
@@ -88,7 +99,7 @@ def week(date,c):
         # covered that day, even when no foreground session was recorded. A
         # missing watermark leaves the day unknown so it does not dilute the
         # average with a fabricated zero.
-        known=bool(report['sessions']) or any((r['status'].get('usage_collected_until') or 0)>=report['end'] for r in report['devices'])
+        known=bool(report['sessions']) or any(r.get('created',report['start'])<=report['start'] and (r['status'].get('usage_collected_until') or 0)>=report['end'] for r in report['devices'])
         days.append({'date':report['date'],'phone_seconds':report['screen_seconds'] if known else None})
     combined={'sessions':[s for d in reports for s in d['sessions']],
               'stays':[s for d in reports for s in d['stays']],'places':reports[-1]['places']}
