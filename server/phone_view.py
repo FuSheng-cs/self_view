@@ -53,7 +53,15 @@ def project(data,document,rules=None):
     # Only phone-associated optional notes/rules are exposed to the website.
     notes=[dict(r) for r in document.get('user_annotations',[]) if r.get('device') in ids]
     apps={s['app'] for s in sessions}
+    app_categories=[]
+    for app in sorted(apps):
+        label=next((s.get('label') or app for s in reversed(sessions) if s['app']==app),app)
+        automatic,_=behavior.purpose(app,{},label)
+        selected,source=behavior.purpose(app,rules or {},label)
+        app_categories.append({'app':app,'label':label,'purpose':selected,'source':source,
+                               'automatic_purpose':automatic,'automatic_label':LABELS[automatic]})
     value['phone']={'categories':categories(sessions,rules or {}),'common_places':common_places(value),
+                    'category_options':LABELS,'app_categories':app_categories,
                     'category_note':'分类按应用时段合并；不同类别可能重叠，不同于具体任务或专注程度。',
                     'rules':[dict(r) for app,r in (rules or {}).items() if app in apps],'annotations':notes}
     return {**value,'behavior':doc,'experience':reading}

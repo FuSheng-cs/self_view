@@ -1,4 +1,5 @@
 /* Daily reading surface; diagnostics and machine activity stay secondary. */
+.detail-category-form{margin:14px 0 22px;padding:16px 0;border-block:1px solid #e6edf3}.detail-category-form>label{font-size:13px;font-weight:500}.detail-category-form select{margin:8px 0 10px;min-height:44px;width:100%}.detail-category-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px}.detail-category-actions button{min-height:40px}.detail-category-form .fine-print{line-height:1.8;margin-bottom:0}.detail-category-form [role="status"]:empty,.detail-category-form [role="alert"]:empty{display:none}
 #overview-view{display:block}
 .daybook-intro{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin:8px 0 20px}
 .daybook-intro>p{font-size:16px;line-height:1.8;max-width:58ch;color:#36546c;text-wrap:pretty}

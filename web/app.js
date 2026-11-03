@@ -149,7 +149,46 @@ function renderOverview(){const d=state.data,m=Math.round(d.screen_seconds/60);$
 function sessionRows(rows,limit=Infinity){const sorted=rows.filter(s=>s.metric==='foreground').slice().sort((a,b)=>b.start-a.start);return sorted.length?sorted.slice(0,limit).map(s=>`<div class="session-row"><span>${clock(s.start)}–${clock(s.end)}</span><span>${esc(s.label)}</span><strong>${timeLabel(s.end-s.start)}</strong></div>`).join(''):empty('没有使用明细','此时段没有采集到前台记录。');}
 function renderCategoryFilters(){$('app-category-filter').innerHTML=[{purpose:'all',label:'全部应用'},...(state.data.phone?.categories||[])].map(c=>`<button class="category-chip ${(!state.appCategory&&c.purpose==='all')||state.appCategory===c.purpose?'selected':''}" data-category="${esc(c.purpose)}" aria-pressed="${(!state.appCategory&&c.purpose==='all')||state.appCategory===c.purpose}">${esc(c.label)}</button>`).join('');}
 function renderApps(){const rows=appRows();$('app-range-label').textContent=(state.appHour===null?'全天':`${state.appHour}:00–${state.appHour+1}:00`)+(state.appCategory?' · '+(state.data.phone?.categories.find(c=>c.purpose===state.appCategory)?.label||'分类'):'')+` · ${timeLabel(duration(rows))}`;if($('hourly-chart'))hourlyButtons('hourly-chart',state.appHour);$('clear-app-filter').hidden=state.appHour===null&&!$('app-search').value&&!state.appCategory;renderCategoryFilters();renderAppList(summarize(rows),'all-apps');$('session-count').textContent=`${rows.length}条`;$('session-list').innerHTML=sessionRows(rows,state.sessionLimit);$('more-sessions').hidden=rows.length<=state.sessionLimit;}
-function openApp(app){const rows=(state.view==='overview'?phoneSessions():appRows()).filter(s=>s.app===app),a=summarize(rows)[0];if(!a)return;$('detail-app-name').textContent=a.label;$('detail-app-time').textContent=timeLabel(a.seconds);$('detail-app-id').textContent='分类：'+(categoryFor(app)?.label||'其他应用');$('detail-app-sessions').innerHTML=sessionRows(rows,100);$('app-dialog').showModal();}
+function renderAppCategory(){
+  const detail=state.detailApp;if(!detail)return;
+  const options=state.data.phone?.category_options||{},meta=state.data.phone?.app_categories?.find(a=>a.app===detail.app);
+  const rule=state.data.phone?.rules?.find(r=>r.app===detail.app),category=categoryFor(detail.app);
+  $('detail-app-id').textContent=`分类：${category?.label||'其他应用'} · ${rule?'你的分类':'自动识别'}`;
+  $('detail-category').innerHTML=`<option value="__auto__">自动识别${meta?'（'+esc(meta.automatic_label)+'）':''}</option>`+Object.entries(options).map(([id,label])=>`<option value="${esc(id)}">${esc(label)}</option>`).join('');
+  $('detail-category').value=rule?.purpose||'__auto__';
+  $('detail-category-reset').hidden=!rule||state.demo;
+  $('detail-category').disabled=$('detail-category-save').disabled=state.demo||!meta;
+  $('detail-category-note').textContent=state.demo?'演示中不能修改分类。':'保存后用于这个应用的所有日期，后续自动沿用。原始使用时长不变。';
+}
+function openApp(app){
+  const rows=(state.view==='overview'?phoneSessions():appRows()).filter(s=>s.app===app),a=summarize(rows)[0];if(!a)return;
+  state.detailApp={app,label:a.label||app,date:state.data.date};
+  $('detail-app-name').textContent=a.label;$('detail-app-time').textContent=timeLabel(a.seconds);
+  $('detail-category-status').textContent='';$('detail-category-error').textContent='';
+  renderAppCategory();$('detail-app-sessions').innerHTML=sessionRows(rows,100);$('app-dialog').showModal();
+}
+async function saveAppCategory(restore=false){
+  const detail=state.detailApp;if(!detail||state.demo||state.categorySaving)return;
+  const selected=restore?'__auto__':$('detail-category').value;
+  const options=state.data.phone?.category_options||{};
+  if(selected!=='__auto__'&&!Object.hasOwn(options,selected)){$('detail-category-error').textContent='请选择有效分类。';return;}
+  const previous=categoryFor(detail.app)?.purpose;
+  state.categorySaving=true;
+  for(const id of ['detail-category','detail-category-save','detail-category-reset'])$(id).disabled=true;
+  $('detail-category-error').textContent='';$('detail-category-status').textContent='正在保存…';
+  try{
+    if(selected==='__auto__')await api('/api/v1/behavior/app-rules/'+encodeURIComponent(detail.app),{method:'DELETE'});
+    else await api('/api/v1/behavior/app-rules',{method:'PUT',body:JSON.stringify({app:detail.app,label:detail.label,purpose:selected})});
+    // Follow the edited app when it moves out of the currently selected class.
+    if(state.appCategory===previous)state.appCategory=selected==='__auto__'?null:selected;
+    await load({quiet:true});
+    if(state.detailApp===detail){
+      if(!state.readFailed&&state.data.date===detail.date)renderAppCategory();
+      $('detail-category-status').textContent=state.readFailed?'分类已保存，网络恢复后自动更新统计。':selected==='__auto__'?'已恢复自动分类，统计已更新。':'分类已保存，后续自动沿用，统计已更新。';
+    }
+  }catch(error){if(state.detailApp===detail){$('detail-category-status').textContent='';$('detail-category-error').textContent=error.message;}}
+  finally{state.categorySaving=false;for(const id of ['detail-category','detail-category-save','detail-category-reset'])$(id).disabled=false;}
+}
 
 function stayName(s){return s.confidence==='approximate'&&s.name!=='未命名地点'?s.name.replace(/ · 西校园$/,'')+'附近':s.name;}
 function clipStay(s,lo,hi){
@@ -165,9 +204,10 @@ function renderJourney(){const d=journeyData(),p=latestPoint(d),points=d.tracks.
 }
 function boundaryText(window,kind){if(!window)return '';if(window.earliest&&window.latest)return `${kind}区间 ${stamp(window.earliest)}–${stamp(window.latest)}`;return kind==='到达'?`到达不晚于 ${stamp(window.latest)}；更早边界未知`:`离开不早于 ${stamp(window.earliest)}；更晚边界未知`;}
 function stayCard(s){
-  const evidence=Number.isFinite(s.confirmed_seconds)?`<p class="stay-meta">定位支持 ${timeLabel(s.confirmed_seconds)}${s.uncertain_seconds?` · 待确认 ${timeLabel(s.uncertain_seconds)}`:''}</p>`:'';
+  const evidence=Number.isFinite(s.confirmed_seconds)?`<p class="stay-meta">较明确定位 ${timeLabel(s.confirmed_seconds)}${s.uncertain_seconds?` · 地点不确定 ${timeLabel(s.uncertain_seconds)}`:''}</p>`:'';
+  const uncertainty=s.uncertain_seconds>0?`<details class="stay-explanation" data-panel-key="stay-reason:${esc(s.device||'')}:${s.start}"><summary>为什么有不确定时长？</summary><p>约 ${timeLabel(s.uncertain_seconds)}的采样还不足以确定具体地点${s.nearby_places?.length>1?'，定位误差范围可能覆盖多个常去地点':''}。这部分没有算入较明确定位，无需手动确认。后续补传会自动重算；较早样本未必能补全。</p><p>较明确的区间要求相邻采样能指向同一地点，且精度足够、与相邻地点能区分。采样次数多不等于能辨认具体建筑。</p></details>`:'';
   const bounds=s.arrival_window?`<p class="stay-meta stay-boundary">${esc(boundaryText(s.arrival_window,'到达'))}<br>${esc(boundaryText(s.departure_window,'离开'))}</p>`:'';
-  return `<article class="stay-item"><div class="stay-heading"><button class="stay-title" data-stay="${s.index}">${esc(stayName(s))}</button><span class="estimate-pill">${s.short_visit?'短到访':s.confidence==='approximate'?'位置待确认':'位置较稳定'}</span></div><div class="stay-duration">约 ${timeLabel(s.duration)}</div><p class="stay-meta">${s.range_clipped?'筛选时段':'采样覆盖'} ${clock(s.start)}–${clock(s.end)} · ${s.samples}次采样</p>${evidence}${bounds}<p class="stay-meta">精度参考约 ${Math.round(s.uncertainty)}米${s.max_uncertainty?` · 最差约 ${Math.round(s.max_uncertainty)}米`:''}</p>${s.nearby_places?.length>1?`<p class="stay-meta">候选地点：${esc(s.nearby_places.join('、'))}</p>`:''}${!s.place_id&&!state.demo?`<button class="text-button" data-name-stay="${s.index}">命名这个地点</button>`:''}</article>`;
+  return `<article class="stay-item"><div class="stay-heading"><button class="stay-title" data-stay="${s.index}">${esc(stayName(s))}</button><span class="estimate-pill">${s.short_visit?'短到访':s.confidence==='approximate'?'地点不确定':'位置较稳定'}</span></div><div class="stay-duration">约 ${timeLabel(s.duration)}</div><p class="stay-meta">${s.range_clipped?'筛选时段':'采样覆盖'} ${clock(s.start)}–${clock(s.end)} · ${s.samples}次采样</p>${evidence}${uncertainty}${bounds}<p class="stay-meta">精度参考约 ${Math.round(s.uncertainty)}米${s.max_uncertainty?` · 最差约 ${Math.round(s.max_uncertainty)}米`:''}</p>${s.nearby_places?.length>1?`<p class="stay-meta">可能覆盖的地点（不代表到访）：${esc(s.nearby_places.join('、'))}</p>`:''}${!s.place_id&&!state.demo?`<button class="text-button" data-name-stay="${s.index}">命名这个地点</button>`:''}</article>`;
 }
 function renderStays(d){const rows=d.stays.map((s,i)=>({...s,index:i,type:'stay'}));for(const t of d.tracks)for(const gap of t.gaps||[])if(!state.journeyRange||gap.end>d.start+state.journeyRange[0]&&gap.start<d.start+state.journeyRange[1])rows.push({...gap,type:'gap'});rows.sort((a,b)=>a.start-b.start);$('full-stays').innerHTML=rows.length?rows.map(s=>s.type==='gap'?`<div class="gap-item">${stamp(s.start)}–${stamp(s.end)}<br>缺少位置采样，这段时间未推测路线或停留。</div>`:stayCard(s)).join(''):empty('还没有可确认的停留','至少需要多次位置采样支持。单个位置点不会被当成一段停留。');}
 function renderPlaces(){$('saved-places').innerHTML=(state.data.places||[]).map(p=>{const warnings=(state.data.place_diagnostics||[]).filter(w=>w.place_ids.includes(p.id));return `<article class="saved-place"><strong>${esc(p.name)}</strong><p>识别范围 ${Math.round(p.radius)}米</p>${warnings.map(w=>`<p class="place-overlap">与${esc(w.place_names.filter(n=>n!==p.name).join('、'))}范围重叠，中心相距约${Math.round(w.distance_meters)}米，这些区域会自动保留不确定性。</p>`).join('')}<div class="place-actions"><button class="text-button" data-focus-place="${esc(p.id)}">在地图查看</button><button class="text-button" data-edit-place="${esc(p.id)}">编辑</button><button class="danger-text" data-hide-place="${esc(p.id)}">隐藏</button></div></article>`;}).join('')||empty('给常去的地方起个名字','可以标记宿舍、教学楼和图书馆，随后辨认各处停留。');}
@@ -246,6 +286,9 @@ $('place-form').onsubmit=async e=>{e.preventDefault();if(!state.place||!Number.i
 $('map-route').onclick=()=>{state.mapMode='route';renderJourney();SelfViewMap.action($('large-map'),{type:'fit'});};$('map-places').onclick=()=>{state.mapMode='places';renderJourney();SelfViewMap.action($('large-map'),{type:'fit'});};$('retry-map').onclick=()=>{SelfViewMap.reset($('large-map'));renderJourney();};$('archived-details').addEventListener('toggle',()=>{if($('archived-details').open)loadArchived().catch(e=>toast(e.message));});
 $('journey-range').onsubmit=e=>{e.preventDefault();const range=readRange('journey');if(range){state.journeyRange=range;renderJourney();SelfViewMap.action($('large-map'),{type:'fit'});}};$('journey-all-day').onclick=()=>{state.journeyRange=null;$('journey-from').value='00:00';$('journey-to').value='23:59';renderJourney();};$('export').onclick=()=>{if(!state.demo)location.href=appUrl('/api/v1/export?scope=phone&date='+encodeURIComponent(state.data.date));};
 $('edit-sleep-wake').onclick=openSleepEditor;
+$('detail-category-form').onsubmit=e=>{e.preventDefault();saveAppCategory();};
+$('detail-category-reset').onclick=()=>saveAppCategory(true);
+$('detail-category').onchange=()=>{$('detail-category-status').textContent='';$('detail-category-error').textContent='';};
 $('edit-dorm-policy').onclick=openDormPolicy;
 $('dorm-form').onsubmit=saveDormPolicy;
 $('dorm-dialog').addEventListener('cancel',e=>{if(state.dormSaving)e.preventDefault();});

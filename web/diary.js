@@ -5,7 +5,7 @@ window.SelfViewDiary=(()=>{
   function placeRows(rows){return rows.length?rows.slice(0,6).map(p=>`<div class="place-total"><h3>${esc(p.name.replace(/ · 西校园$/,''))}</h3><strong>${p.seconds===null?'—':'约 '+timeLabel(p.seconds)}</strong><p>${p.seconds===null?'尚无可累计的停留':`${p.visits}段停留${p.uncertain_seconds?' · 部分定位较模糊':''}`}</p></div>`).join(''):empty('停留记录正在积累','多次位置采样支持后，会自动汇总常去地点。');}
   function health(){const h=state.experience?.service;if(!h)return;$('diary-health').className='diary-health '+h.state;$('diary-health').innerHTML=`<span class="service-dot" aria-hidden="true"></span><span>${esc(h.title)}</span><small>${esc(h.detail)}</small>${h.needs_action?'<button class="text-button" data-go="devices">查看设置</button>':''}`;}
   function row(block){
-    const where=block.locations?.[0],indexes=block.episode_indexes.filter(i=>state.behavior?.episodes[i]);
+    const where=block.locations?.[0],indexes=block.episode_indexes.filter(i=>state.behavior?.episodes[i]).slice().sort((a,b)=>state.behavior.episodes[b].start-state.behavior.episodes[a].start||state.behavior.episodes[b].end-state.behavior.episodes[a].end);
     return `<article class="diary-entry"><div class="diary-time"><time>${clock(block.start)}</time><span>${clock(block.end)}</span></div><div class="diary-content"><h3>${esc(block.title)}</h3><p>记录 ${timeLabel(block.recorded_seconds)}${where?`<span class="entry-separator" aria-hidden="true">·</span>${esc(where.name)}${where.confidence==='supported'?'':'附近'}`:''}</p>${block.has_short_breaks?'<p class="entry-qualification">短暂间隔未计入使用</p>':''}<details data-panel-key="entry:${block.start}"><summary>详情</summary><div class="entry-details">${indexes.slice(0,30).map(i=>{const e=state.behavior.episodes[i];return `<div><span>${clock(e.start)}–${clock(e.end)}</span><span>${esc(e.apps.map(a=>a.label||a.app).join('、')||e.state_label)}</span>${!state.demo?`<button class="text-button" data-entry-index="${i}">补充说明</button>`:''}</div>`;}).join('')}</div></details></div></article>`;
   }
   function renderActivity(){
@@ -13,8 +13,8 @@ window.SelfViewDiary=(()=>{
     $('new-activity-label').disabled=state.demo||!state.behavior;
     const x=state.experience;if(!x){timeline.innerHTML=empty('记录正在整理','收到数据后会自动显示。');return;}
     const open=new Set([...timeline.querySelectorAll('details[open][data-panel-key]')].map(el=>el.dataset.panelKey));
-    const blocks=x.blocks.filter(b=>b.platforms.every(p=>p==='android'));
-    $('behavior-status').textContent=blocks.length?`${blocks.length}个片段，自动整理`:'收到记录后自动出现';
+    const blocks=x.blocks.filter(b=>b.platforms.every(p=>p==='android')).sort((a,b)=>b.start-a.start||b.end-a.end);
+    $('behavior-status').textContent=blocks.length?`${blocks.length}个片段，最新在前`:'收到记录后自动出现';
     timeline.innerHTML=blocks.slice(0,limit).map(row).join('')||empty('这一天还没有手机使用片段','收到手机记录后自动显示。');
     $('more-activity').hidden=blocks.length<=limit;
     timeline.querySelectorAll('[data-entry-index]').forEach(b=>b.onclick=()=>SelfViewBehavior.edit(state.behavior.episodes[Number(b.dataset.entryIndex)]));

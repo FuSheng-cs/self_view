@@ -29,6 +29,8 @@ def test_website_daily_and_download_are_phone_only_but_ai_retains_computer(clien
         assert 'Desktop custom' not in serialized and 'computer' not in data
         assert set(data['experience']['metrics'])=={'phone_seconds'}
         assert data['phone']['categories'][0]['purpose']=='communication'
+        assert 'learning' in data['phone']['category_options']
+        assert [a['app'] for a in data['phone']['app_categories']]==['com.tencent.mm']
         assert all(e['platform']=='android' for e in data['behavior']['episodes'])
         assert not data['experience']['service']['needs_action']
     # An old/full report and AI export intentionally preserve the separate data.
@@ -85,3 +87,36 @@ def test_games_and_daily_services_are_classified_without_manual_rules():
     assert behavior.purpose('cn.xuexi.portal',{},'学习通课程')[0]=='learning'
     assert behavior.purpose('notion.app',{},'Notion')[0]=='learning'
     assert behavior.purpose('opaque.app',{},'陌生应用')[0]=='unknown'
+
+
+def test_app_detail_rule_reclassifies_history_week_and_ai_without_changing_usage(client):
+    d,h=device('android');login(client)
+    app='cn.example.words';label='单词练习'
+    for key,start in [('today',START+100),('previous',START-86400+100)]:
+        assert post(client,h,sessions=[dict(id=key,start=start,end=start+120,app=app,label=label)]).status_code==200
+    def read(date=DATE):
+        response=client.get('/api/v1/experience/day?date='+date);assert response.status_code==200;return response.json()
+    before=read();ai_before=behavior.document(DATE)
+    assert before['phone']['app_categories'][0]['purpose']=='unknown'
+    with db.connect() as c:
+        facts=[dict(r) for r in c.execute('SELECT * FROM usage_sessions')]
+    assert client.put('/api/v1/behavior/app-rules',json={'app':app,'label':label,'purpose':'learning'}).status_code==200
+    from datetime import datetime,timedelta
+    previous=(datetime.fromisoformat(DATE)-timedelta(days=1)).date().isoformat()
+    for date in (DATE,previous):
+        value=read(date);meta=value['phone']['app_categories'][0]
+        assert (meta['purpose'],meta['source'],meta['automatic_purpose'])==('learning','user_rule','unknown')
+        assert value['phone']['categories']==[dict(purpose='learning',label='学习',seconds=120,apps=[app])]
+        assert value['screen_seconds']==120
+    week=client.get('/api/v1/experience/week?date='+DATE).json()
+    assert week['categories'][0]['purpose']=='learning' and week['categories'][0]['seconds']==240
+    ai_after=behavior.document(DATE)
+    assert ai_after['policy_revision']>ai_before['policy_revision']
+    assert any(e['purpose']=='learning' and e['purpose_source']=='user_rule' for e in ai_after['episodes'])
+    assert client.put('/api/v1/behavior/app-rules',json={'app':app,'purpose':'invalid-choice'}).status_code==422
+    assert read()['phone']['app_categories'][0]['purpose']=='learning'
+    assert client.delete('/api/v1/behavior/app-rules/'+app).status_code==200
+    restored=read()
+    assert restored['phone']['app_categories'][0]['purpose']=='unknown' and not restored['phone']['rules']
+    assert all(e['purpose_source']!='user_rule' for e in behavior.document(DATE)['episodes'])
+    with db.connect() as c:assert facts==[dict(r) for r in c.execute('SELECT * FROM usage_sessions')]
